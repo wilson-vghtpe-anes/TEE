@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<title>TEE 模擬器</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0e12">
+<meta name="description" content="經食道心臟超音波（TEE）切面訓練模擬器">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TEE 模擬器">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* Layout: an echo cart. Probe and heart on the left, the live sector dominates the centre, the view protocol runs down the right. */
+:root{
+  --bg:#0a0e12; --bg2:#0e1419; --panel:#121920; --panel2:#18212a; --panel3:#1f2a34; --line:#25313b; --line2:#334350;
+  --fg:#ebe7de; --dim:#8e9ca6; --dim2:#66747e; --accent:#eaa43c; --accent2:#f5c06e; --cyan:#6fc6d6;
+  --good:#5fc48b; --warn:#e2bb4f; --bad:#e2725b;
+  --radius:10px; --shadow:0 1px 0 rgba(255,255,255,.03) inset,0 8px 24px -12px rgba(0,0,0,.6);
+  --sans:"IBM Plex Sans","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  color-scheme:dark;
+}
+html,body{height:100%;color:var(--fg);font-family:var(--sans);font-size:14px;margin:0;-webkit-font-smoothing:antialiased}
+body{background:radial-gradient(1200px 600px at 30% -10%,#15202a 0%,transparent 60%),var(--bg)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit}
+button{transition:background-color .15s,border-color .15s,color .15s,box-shadow .15s}
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;padding-block:10px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:34px}
+h1{font-size:16px;font-weight:600;margin:0;letter-spacing:.02em;display:flex;align-items:center;gap:10px}
+h1::before{content:"";width:22px;height:22px;flex:none;border-radius:6px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Cpath d='M11 4 L4.3 15.5 A8 8 0 0 0 17.7 15.5 Z' fill='%23eaa43c'/%3E%3Ccircle cx='11' cy='4' r='1.6' fill='%23f5c06e'/%3E%3C/svg%3E") center/100% no-repeat,var(--panel3);
+  box-shadow:0 0 0 1px var(--line2) inset}
+h1 small{font-weight:400;color:var(--dim);margin-left:2px;font-size:12px}
+.tabs{display:flex;gap:2px;padding:3px;background:var(--panel);border:1px solid var(--line);border-radius:9px}
+.tabs button{background:none;border:0;padding:5px 14px;cursor:pointer;color:var(--dim);border-radius:6px}
+.tabs button:hover{color:var(--fg);background:var(--panel2)}
+.tabs button[aria-pressed="true"]{background:linear-gradient(180deg,var(--accent2),var(--accent));color:#1d1406;font-weight:600;box-shadow:0 2px 8px -2px rgba(234,164,60,.45)}
+.spacer{flex:1}
+.field{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px}
+select{appearance:none;-webkit-appearance:none;background:var(--panel2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238e9ca6' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center;
+  border:1px solid var(--line);border-radius:7px;padding:6px 30px 6px 10px;color:var(--fg);cursor:pointer}
+select:hover{border-color:var(--line2)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:10px;min-height:0}
+#stage{position:relative;display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:10px;min-height:0;min-width:0}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.pane{position:relative;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;min-height:0;min-width:0;
+  box-shadow:0 0 0 1px rgba(0,0,0,.5),0 10px 30px -14px rgba(0,0,0,.8)}
+.pane::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.pane canvas.ov{position:absolute;inset:0;width:100%;height:100%;display:block}
+#pane3d{cursor:grab;touch-action:none}
+#pane3d:active{cursor:grabbing}
+.pane-tools{position:absolute;display:flex;gap:6px;flex-wrap:wrap;z-index:3}
+#tools3d{left:10px;bottom:10px}
+#toolsUS{right:10px;bottom:46px;flex-direction:column;align-items:flex-end}
+.chip{background:rgba(16,22,28,.78);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid var(--line2);border-radius:7px;
+  padding:4px 10px;font-size:12px;cursor:pointer;color:var(--dim);line-height:1.45}
+.chip:hover{color:var(--fg);border-color:#4a5c6a}
+.chip[aria-pressed="true"]{border-color:rgba(234,164,60,.7);color:var(--accent2);background:rgba(58,40,12,.72);box-shadow:0 0 0 1px rgba(234,164,60,.15) inset}
+aside{display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;min-height:0}
+#status{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;display:grid;gap:7px;box-shadow:var(--shadow)}
+#status .big{font-size:20px;font-weight:600;letter-spacing:.01em}
+#status .sub{color:var(--dim);font-size:12px;line-height:1.55}
+#status #stTag{color:var(--dim2);letter-spacing:.02em}
+.meter{height:6px;border-radius:3px;background:var(--bg2);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
+.meter i{display:block;height:100%;width:0;background:var(--dim);border-radius:3px;transition:width .15s linear,background-color .3s}
+.btnrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.btn{background:var(--panel3);border:1px solid var(--line2);border-radius:7px;padding:5px 12px;cursor:pointer;font-size:12px}
+.btn:hover{border-color:#4a5c6a}
+.btn.primary{background:linear-gradient(180deg,var(--accent2),var(--accent));border-color:var(--accent);color:#1d1406;font-weight:600}
+.btn.primary:hover{filter:brightness(1.06)}
+#views{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:auto;padding:0 6px 6px;box-shadow:var(--shadow);
+  scrollbar-width:thin;scrollbar-color:var(--line2) transparent;transition:opacity .2s}
+#views h2{position:sticky;top:0;z-index:1;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim2);margin:0 -6px;padding:10px 12px 5px;font-weight:600;
+  background:linear-gradient(180deg,var(--panel) 75%,rgba(18,25,32,0))}
+.view{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:6px;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:5px 8px;cursor:pointer}
+.view:hover{background:var(--panel2)}
+.view[aria-current="true"]{background:linear-gradient(90deg,rgba(234,164,60,.18),rgba(234,164,60,.04));color:var(--accent2)}
+.view[aria-current="true"]::before{content:"";position:absolute;left:0;top:5px;bottom:5px;width:3px;border-radius:2px;background:var(--accent)}
+.view .n{font-family:var(--mono);font-size:11px;color:var(--dim2)}
+.view .ang{font-family:var(--mono);font-size:11px;color:var(--dim2)}
+#controls{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) auto;gap:8px 18px;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:10px 16px 8px;align-items:end;box-shadow:var(--shadow)}
+.ctl{display:grid;gap:3px;min-width:0}
+.ctl label{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:var(--dim)}
+.ctl label>span{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.ctl output{font-family:var(--mono);color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+.ctl kbd{font-family:var(--mono);font-size:10px;color:var(--dim);background:var(--panel3);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 4px;line-height:1.5}
+.ctl .ends{display:flex;justify-content:space-between;font-size:10.5px;color:var(--dim2)}
+input[type=range]{--p:50%;-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--p),var(--panel3) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:#f4efe4;border:0;box-shadow:0 0 0 3px rgba(234,164,60,.35),0 1px 3px rgba(0,0,0,.6)}
+input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(234,164,60,.5),0 1px 3px rgba(0,0,0,.6)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--panel3)}
+input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--accent)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#f4efe4;border:0;box-shadow:0 0 0 3px rgba(234,164,60,.35)}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--cyan)}
+.machine{display:grid;grid-template-columns:auto 104px;gap:2px 10px;align-items:center;font-size:12px;color:var(--dim);padding-left:16px;border-left:1px solid var(--line)}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+#err{position:fixed;inset:0;display:none;place-items:center;background:var(--bg);padding:24px;text-align:center;z-index:9;line-height:1.7}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);z-index:2;background:var(--bg);border-radius:var(--radius)}
+@media (max-width:1100px){
+  html,body{height:auto}
+  #app{height:auto}
+  main{grid-template-columns:minmax(0,1fr)}
+  #stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(420px,82vw) 46vw}
+  #toolsUS{flex-direction:row;flex-wrap:wrap;left:8px;right:8px;bottom:8px;justify-content:center}
+  #pane3d{grid-row:2}
+  #paneUS{grid-row:1}
+  #views{max-height:44vh}
+  #controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .machine{grid-column:1/-1;padding-left:0;border-left:0}
+}
+/* ===== Touch: a probe-handle pad (flex joystick + hold buttons) replaces the sliders ===== */
+button{touch-action:manipulation}
+#pad,#viewsBtn,#toPad,#sheetBack{display:none}
+#pad{grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:center;justify-content:center;
+  background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;box-shadow:var(--shadow);
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+.joy-wrap{display:grid;justify-items:center;gap:4px}
+#joy{--js:140px;position:relative;width:var(--js);height:var(--js);border-radius:50%;touch-action:none;cursor:grab;
+  background:radial-gradient(circle at 50% 50%,var(--panel3) 0 30%,var(--panel) 72%);border:1px solid var(--line2);
+  box-shadow:inset 0 2px 10px rgba(0,0,0,.55),0 0 0 4px rgba(255,255,255,.015)}
+#joy::before,#joy::after{content:"";position:absolute;background:var(--line);pointer-events:none}
+#joy::before{left:50%;top:14%;bottom:14%;width:1px}
+#joy::after{top:50%;left:14%;right:14%;height:1px}
+#joyKnob{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;z-index:1;pointer-events:none;
+  background:radial-gradient(circle at 38% 32%,#fbf6ea,#d3c9b6 60%,#a99f8c);box-shadow:0 4px 10px rgba(0,0,0,.55),0 0 0 3px rgba(234,164,60,.25);
+  transform:translate(var(--jx,0px),var(--jy,0px));transition:transform .18s cubic-bezier(.3,1.4,.5,1)}
+#joy.on #joyKnob{transition:none;box-shadow:0 4px 10px rgba(0,0,0,.55),0 0 0 4px rgba(234,164,60,.6)}
+.jl{position:absolute;font-size:10.5px;color:var(--dim);font-family:var(--mono);pointer-events:none;line-height:1}
+.jl.t{top:7px;left:50%;transform:translateX(-50%)}.jl.b{bottom:7px;left:50%;transform:translateX(-50%)}
+.jl.l{left:7px;top:50%;transform:translateY(-50%)}.jl.r{right:7px;top:50%;transform:translateY(-50%)}
+.joy-val{display:flex;gap:5px;align-items:baseline;font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.joy-val span{font-family:var(--sans);font-size:10.5px;color:var(--dim2)}
+.joy-val span+output+span{margin-left:6px}
+.pad-rows{display:grid;gap:6px;min-width:0;max-width:380px;width:100%}
+.prow{display:grid;grid-template-columns:54px minmax(0,1fr) 54px;gap:6px;align-items:center}
+.pv{display:grid;justify-items:center;line-height:1.25;min-width:0}
+.pv span{font-size:11px;color:var(--dim)}
+.pv output{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hold{height:42px;border-radius:9px;background:linear-gradient(180deg,var(--panel3),var(--panel2));border:1px solid var(--line2);border-bottom-width:2px;
+  font-size:16px;font-weight:600;color:var(--fg);touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hold.on{background:linear-gradient(180deg,var(--accent2),var(--accent));border-color:var(--accent);color:#1d1406;transform:translateY(1px)}
+.prow.util{grid-template-columns:1fr 1fr}
+.prow.util .btn{height:34px;white-space:nowrap;padding-inline:6px}
+#viewsBtn{position:absolute;top:8px;right:10px;padding:4px 10px}
+#status{position:relative}
+@media (pointer:coarse),(max-width:760px){
+  #app:not(.sliders) #pad{display:grid}
+  #app:not(.sliders) #controls{display:none}
+  #app.sliders #toPad{display:block;grid-column:1/-1;justify-self:end}
+  .ctl kbd{display:none}
+  input[type=range]{height:28px}
+  input[type=range]::-webkit-slider-thumb{width:20px;height:20px;margin-top:-8px}
+}
+/* Phones: one fixed screen, no page scroll; the view list becomes a bottom sheet */
+@media (max-width:760px) and (orientation:portrait),(max-height:520px) and (orientation:landscape){
+  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+  #app{height:100%;height:100dvh;gap:6px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;
+    grid-template-areas:"head" "stage" "status" "ctl";
+    padding:max(6px,env(safe-area-inset-top,0px)) max(8px,env(safe-area-inset-right,0px)) max(6px,env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+  main,aside{display:contents}
+  header{grid-area:head;gap:8px;flex-wrap:nowrap;min-height:0}
+  #stage{grid-area:stage}
+  #status{grid-area:status;padding:8px 10px;gap:4px}
+  #pad,#controls{grid-area:ctl}
+  h1{font-size:0;gap:0}h1 small{display:none}
+  .tabs button{padding:5px 10px;font-size:13px}
+  .field label{display:none}
+  .field{min-width:0;flex:1 1 auto;justify-content:flex-end}
+  select{max-width:100%;min-width:0;font-size:13px;padding:5px 26px 5px 8px}
+  #status .big{font-size:16px;padding-right:84px}
+  #status #stTag{padding-right:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #stHint{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  #viewsBtn{display:block}
+  .chip{font-size:11.5px;padding:3px 8px}
+  #controls{padding:6px 10px;gap:2px 14px}
+  .ctl .ends{display:none}
+  .ctl{gap:0}
+  #app.sliders #toPad{padding:4px 12px}
+  #views{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:72dvh;border-radius:14px 14px 0 0;border-bottom:0;
+    padding-bottom:max(10px,env(safe-area-inset-bottom,0px));transform:translateY(105%);transition:transform .25s ease,opacity .2s;box-shadow:0 -12px 40px rgba(0,0,0,.6)}
+  #app.views-open #views{transform:none}
+  #app.views-open #sheetBack{display:block;position:fixed;inset:0;z-index:19;background:rgba(0,0,0,.45)}
+  .view{padding:9px 8px}
+}
+@media (max-width:760px) and (orientation:portrait){
+  #stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.75fr) minmax(0,1fr);gap:6px}
+  #controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .machine{grid-column:auto;grid-template-columns:auto minmax(0,1fr);align-self:center}
+}
+@media (max-height:520px) and (orientation:landscape){
+  #app{grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto auto minmax(0,1fr);
+    grid-template-areas:"stage head" "stage status" "stage ctl"}
+  #stage{grid-template-columns:minmax(0,3fr) minmax(0,7fr);grid-template-rows:minmax(0,1fr);gap:6px}
+  .chip{font-size:11px;padding:2px 6px}
+  .pane-tools{gap:4px}
+  #pane3d{grid-row:1;grid-column:1}#paneUS{grid-row:1;grid-column:2}
+  h1{display:none}
+  header{flex-wrap:wrap;gap:6px}
+  .tabs button{padding:5px 9px;font-size:12.5px;white-space:nowrap}
+  #stHint{-webkit-line-clamp:1}
+  #pad{padding:6px 8px;gap:6px 10px;align-self:end}
+  #joy{--js:112px}
+  .joy-val{display:grid;grid-template-columns:auto auto;gap:0 5px;font-size:11.5px}
+  .joy-val span+output+span{margin-left:0}
+  .prow{grid-template-columns:44px minmax(0,1fr) 44px;gap:4px}
+  .pv output{font-size:12px}
+  .hold{height:36px}
+  .prow.util .btn{height:30px}
+  #controls{grid-template-columns:minmax(0,1fr);overflow:auto}
+}
+</style>
+
+<div id="app">
+  <header>
+    <h1>TEE 模擬器<small>依 ASE/SCA 2013 的 28 個切面校正</small></h1>
+    <div class="tabs" role="group" aria-label="模式">
+      <button id="modeExplore" aria-pressed="true">自由探索</button>
+      <button id="modeTrain" aria-pressed="false">找切面訓練</button>
+    </div>
+    <span class="spacer"></span>
+    <div class="field"><label for="scenario">情境</label>
+      <select id="scenario"></select></div>
+  </header>
+  <main>
+    <div id="stage">
+      <canvas id="gl"></canvas>
+      <div class="pane" id="pane3d"><canvas class="ov" id="ov3d"></canvas>
+        <div class="pane-tools" id="tools3d">
+          <button class="chip" id="cut" aria-pressed="true">切開心臟</button>
+          <button class="chip" data-cam="left">左側</button>
+          <button class="chip" data-cam="front">正面</button>
+          <button class="chip" data-cam="back">背面</button>
+          <button class="chip" data-cam="top">頭側</button>
+        </div>
+      </div>
+      <div class="pane" id="paneUS"><canvas class="ov" id="ovUS"></canvas>
+        <div class="pane-tools" id="toolsUS">
+          <button class="chip" id="labels" aria-pressed="true">解剖標註</button>
+          <button class="chip" id="anat" aria-pressed="false">解剖切面</button>
+          <button class="chip" id="color" aria-pressed="false">Color Doppler</button>
+          <button class="chip" id="freeze" aria-pressed="false">凍結</button>
+        </div>
+      </div>
+      <div id="load">建立心臟模型中…</div>
+    </div>
+    <aside>
+      <div id="status" aria-live="polite">
+        <button class="btn" id="viewsBtn" aria-controls="views" aria-expanded="false">切面列表</button>
+        <div class="sub" id="stTag">目前最接近</div>
+        <div class="big" id="stName">—</div>
+        <div class="meter"><i id="stBar"></i></div>
+        <div class="sub" id="stHint"></div>
+        <div class="btnrow" id="trainBtns" hidden>
+          <button class="btn primary" id="trainNext">下一題</button>
+          <button class="btn" id="trainReveal">顯示答案</button>
+          <span class="sub" id="trainScore"></span>
+        </div>
+      </div>
+      <div id="views"></div>
+    </aside>
+    <div id="sheetBack"></div>
+  </main>
+  <div id="controls">
+    <div class="ctl"><label for="c_d"><span>深度 <kbd>W</kbd><kbd>S</kbd></span><output id="o_d"></output></label>
+      <input type="range" id="c_d" min="16" max="54" step="0.1"><div class="ends"><span>退出</span><span>前進</span></div></div>
+    <div class="ctl"><label for="c_rot"><span>旋轉 <kbd>A</kbd><kbd>D</kbd></span><output id="o_rot"></output></label>
+      <input type="range" id="c_rot" min="-180" max="180" step="1"><div class="ends"><span>左轉 (逆時針)</span><span>右轉 (順時針)</span></div></div>
+    <div class="ctl"><label for="c_ap"><span>前後屈 <kbd>↑</kbd><kbd>↓</kbd></span><output id="o_ap"></output></label>
+      <input type="range" id="c_ap" min="-60" max="110" step="1"><div class="ends"><span>Retro</span><span>Ante</span></div></div>
+    <div class="ctl"><label for="c_lr"><span>左右屈 <kbd>←</kbd><kbd>→</kbd></span><output id="o_lr"></output></label>
+      <input type="range" id="c_lr" min="-60" max="60" step="1"><div class="ends"><span>左屈</span><span>右屈</span></div></div>
+    <div class="ctl"><label for="c_om"><span>Omniplane <kbd>Q</kbd><kbd>E</kbd></span><output id="o_om"></output></label>
+      <input type="range" id="c_om" min="0" max="180" step="1"><div class="ends"><span>0°</span><span>180°</span></div></div>
+    <div class="machine">
+      <label for="c_depth">影像深度</label><input type="range" id="c_depth" min="6" max="20" step="0.5" value="14">
+      <label for="c_gain">Gain</label><input type="range" id="c_gain" min="0" max="1" step="0.01" value="0.55">
+    </div>
+    <button class="btn" id="toPad">改用觸控盤</button>
+  </div>
+  <div id="pad" aria-label="探頭觸控操作">
+    <div class="joy-wrap">
+      <div id="joy" role="application" aria-label="前後屈與左右屈搖桿，點兩下回正">
+        <span class="jl t">Ante</span><span class="jl b">Retro</span><span class="jl l">左屈</span><span class="jl r">右屈</span>
+        <i id="joyKnob"></i>
+      </div>
+      <div class="joy-val"><span>前後</span><output id="p_ap"></output><span>左右</span><output id="p_lr"></output></div>
+    </div>
+    <div class="pad-rows">
+      <div class="prow"><button class="hold" data-key="s" aria-label="退出">退</button><div class="pv"><span>深度</span><output id="p_d"></output></div><button class="hold" data-key="w" aria-label="前進">進</button></div>
+      <div class="prow"><button class="hold" data-key="a" aria-label="左轉（逆時針）">⟲</button><div class="pv"><span>旋轉</span><output id="p_rot"></output></div><button class="hold" data-key="d" aria-label="右轉（順時針）">⟳</button></div>
+      <div class="prow"><button class="hold" data-key="q" aria-label="Omniplane 減">−</button><div class="pv"><span>Omniplane</span><output id="p_om"></output></div><button class="hold" data-key="e" aria-label="Omniplane 加">+</button></div>
+      <div class="prow util"><button class="btn" id="padReset">探頭回正</button><button class="btn" id="toSliders">改用滑桿</button></div>
+    </div>
+  </div>
+</div>
+<div id="err"></div>
+
+<script id="tee-core">
+"use strict";
+/* ===== Vector helpers ===== */
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const len=a=>Math.hypot(a[0],a[1],a[2]);
+const norm=a=>mul(a,1/len(a));
+const lerp3=(a,b,t)=>add(mul(a,1-t),mul(b,t));
+const DEG=Math.PI/180;
+function rotAxis(v,k,ang){const c=Math.cos(ang),s=Math.sin(ang);
+  return add(add(mul(v,c),mul(cross(k,v),s)),mul(k,dot(k,v)*(1-c)));}
+
+/* ===== Anatomy, in cm =====
+   World axes: x = patient left, y = cranial, z = anterior. Origin = mitral valve centre.
+   Heart frame (u,s,a): u = base to apex, s = septum to lateral wall, a = inferior to anterior wall. */
+const U=norm([0.47,-0.20,0.86]);
+const S=norm(cross([-0.20,0.96,0.17],U));
+const A=cross(U,S);
+const H=(u,s,a)=>add(add(mul(U,u),mul(S,s)),mul(A,a));
+
+const AN={};
+AN.MV=[0,0,0];
+AN.Apex=H(8.3,-0.5,0.7);
+AN.LVmid=H(4.2,-0.5,0.7);
+AN.LVbase=H(1.2,-0.5,0.7);
+AN.LVapexSAX=H(6.8,-0.5,0.7);
+AN.AV=H(-0.8,-1.8,2.1);
+AN.TV=H(0.7,-4.9,-0.2);
+AN.LA=H(-2.6,0.1,0.8);
+AN.RA=H(-1.2,-5.4,-0.4);
+AN.RV=H(3.4,-4.8,0.4);
+AN.RVapex=H(6.2,-3.9,0.2);
+const nA=norm([-0.50,0.85,0.06]);          // aortic valve axis, flow direction
+const AOc=[
+  [...sub(AN.AV,mul(nA,0.5)),1.15],[...add(AN.AV,mul(nA,1.6)),1.45],
+  [-3.7,5.4,1.9,1.45],[-3.7,7.6,2.2,1.4],
+  [-2.6,9.4,1.5,1.35],[-0.8,10.0,-0.6,1.3],[0.8,9.4,-3.2,1.25],[1.5,7.6,-5.9,1.2],
+  [1.6,4.5,-7.6,1.2],[1.5,0,-8.1,1.2],[1.3,-5,-8.1,1.15],[0.6,-11,-7.7,1.1],[0.3,-17,-7.2,1.05]];
+AN.AoRoot=add(AN.AV,mul(nA,1.3));
+AN.AscAo=[-3.7,5.2,1.9];
+AN.ArchMid=[-0.8,10.0,-0.6];
+AN.DescAo=[1.5,1,-8.0];
+AN.PV=[-0.4,4.4,3.9];
+const PAc=[[-0.6,4.15,4.4,1.2],[0.3,5.8,1.6,1.35],[0.7,6.0,0.1,1.25]];
+const nP=norm(sub([0.3,5.8,1.6],AN.PV));
+const RPAc=[[0.7,6.0,0.1,1.2],[-1.6,5.3,-0.9,1.1],[-4.6,5.15,-1.5,1.0],[-7.5,5.8,-1.9,0.7]];
+const LPAc=[[0.7,6.0,0.1,1.2],[3.2,5.7,-1.6,1.1],[5.5,5.3,-2.4,0.8]];
+AN.MPA=[0.35,5.5,1.5];AN.RPA=[-3.0,5.2,-1.2];AN.LPA=[3.2,5.7,-1.6];
+const SVCc=[[-5.6,1.2,1.2,1.25],[-5.9,4.0,0.5,1.05],[-5.6,10.0,-0.6,1.0],[-5.0,14,-1.0,0.9]];
+const IVCc=[[-5.0,-1.6,2.2,1.35],[-4.4,-4.2,1.2,1.2],[-3.9,-8.0,-0.2,1.15],[-3.5,-13,-2.4,1.1]];
+AN.SVC=[-5.8,6.0,0.1];AN.IVC=[-4.3,-4.8,1.0];
+const L0=AN.LA;
+const off=(p,o)=>add(p,o);
+const RUPVc=[[...off(L0,[-2.2,1.4,-0.2]),0.85],[...off(L0,[-6.4,2.8,0.2]),0.6]];
+const RLPVc=[[...off(L0,[-2.2,-0.9,-1.1]),0.85],[...off(L0,[-6.4,-2.2,-1.2]),0.6]];
+const LUPVc=[[...off(L0,[2.2,1.6,0.9]),0.85],[...off(L0,[6.6,2.9,-0.2]),0.6]];
+const LLPVc=[[...off(L0,[2.2,-0.8,-1.0]),0.85],[...off(L0,[6.8,-2.2,-2.3]),0.6]];
+AN.RUPV=off(L0,[-4.3,2.1,0]);AN.RLPV=off(L0,[-4.3,-1.5,-1.15]);
+AN.LUPV=off(L0,[3.7,2.0,0.55]);AN.LLPV=off(L0,[4.5,-1.5,-1.6]);
+const LAAc=[[...off(L0,[1.8,1.3,1.5]),1.05],[...off(L0,[2.5,1.7,2.7]),0.8],[...off(L0,[3.1,1.5,3.8]),0.42]];
+AN.LAA=off(L0,[2.5,1.7,2.7]);
+const CSh=[[-0.5,3.2,-0.4,0.42],[-0.4,2.5,-2.0,0.45],[-0.3,0.5,-3.0,0.5],[-0.2,-1.6,-2.9,0.55],[-0.1,-3.0,-2.0,0.6],[-0.2,-3.7,-1.2,0.6]];
+const CSc=CSh.map(c=>[...H(c[0],c[1],c[2]),c[3]]);
+AN.CS=H(-0.3,0.5,-3.0);
+const RVOTc=[[...H(2.6,-4.6,1.2),1.7],[...H(2.0,-3.2,3.6),1.4],[...sub(AN.PV,mul(nP,0.1)),1.2]];
+AN.RVOT=H(2.0,-3.2,3.6);
+const AIRc=[[-2.5,17,-3.9,0.95],[-2.3,8,-3.7,0.95],[-0.2,7.2,-4.0,0.65],[3.2,6.6,-4.4,0.6]];
+const AIRc2=[[-2.3,8,-3.7,0.85],[-5.2,7.2,-3.4,0.7]];
+
+/* ===== Probe kinematics ===== */
+const ESO=[[14,-1.0,19,-4.9],[18,-1.1,15,-5.4],[22,-1.2,11,-6.0],[26,-1.3,7,-6.2],[30,-1.35,3,-6.05],[34,-1.2,-1,-5.9],
+  [38,-0.5,-4.8,-5.3],[40,0.5,-6.6,-4.3],[42,1.6,-7.3,-2.6],[44,2.6,-8.1,-1.2],[46,3.6,-8.9,0.2],[48,4.6,-9.7,1.6],[50,5.6,-10.4,3.0],[56,8.5,-12.5,7]];
+/* Cubic Hermite with tangents scaled to the knot spacing: the path stays C1 across unevenly spaced knots. */
+function herm(p1,p2,m1,m2,t,h){const t2=t*t,t3=t2*t;return (2*t3-3*t2+1)*p1+(t3-2*t2+t)*h*m1+(-2*t3+3*t2)*p2+(t3-t2)*h*m2;}
+function esoPt(s){
+  s=Math.max(ESO[0][0],Math.min(ESO[ESO.length-1][0],s));
+  let i=0;while(i<ESO.length-2&&s>ESO[i+1][0])i++;
+  const a=ESO[Math.max(0,i-1)],b=ESO[i],c=ESO[i+1],d=ESO[Math.min(ESO.length-1,i+2)];
+  const t=(s-b[0])/(c[0]-b[0]);
+  return [1,2,3].map(k=>herm(b[k],c[k],(c[k]-a[k])/(c[0]-a[0]),(d[k]-b[k])/(d[0]-b[0]),t,c[0]-b[0]));
+}
+/* Parallel-transported frame along the esophagus so the probe face stays continuous into the stomach. */
+const FRAME=(()=>{const out=[];let f=[0,0,1];const ds=0.25;
+  for(let s=14;s<=56.001;s+=ds){
+    const t=norm(sub(esoPt(s+1.5),esoPt(s-1.5)));   // the shaft is stiff: use the tangent averaged over 3 cm
+    f=norm(sub(f,mul(t,dot(f,t))));
+    out.push({s,t,f});}
+  return out;})();
+function frameAt(s){const x=Math.max(0,Math.min(FRAME.length-1.001,(s-14)/0.25)),i=Math.floor(x),k=x-i,a=FRAME[i],b=FRAME[i+1];
+  const t=norm(lerp3(a.t,b.t,k));let f=lerp3(a.f,b.f,k);f=norm(sub(f,mul(t,dot(f,t))));return {t,f};}
+
+const BEND_LEN=3.5;
+/* Parameters: d = depth (cm from incisors), rot = turn, + right; ap = flexion, + ante; lr = flexion, + right; om = omniplane. */
+function probePose(p){
+  const sb=p.d-BEND_LEN, B=esoPt(sb), fr=frameAt(sb), t0=fr.t;
+  const psi=p.rot*DEG;
+  const f0=rotAxis(fr.f,t0,psi);          // + = toward patient's right
+  const l0=cross(f0,t0);                  // image right at 0 deg
+  const ap=p.ap*DEG, lr=-p.lr*DEG;        // left flexion bends toward +l0
+  const kappa=Math.hypot(ap,lr);
+  let E,t1,f1,l1;
+  if(kappa<1e-4){E=add(B,mul(t0,BEND_LEN));t1=t0;f1=f0;l1=l0;}
+  else{
+    const dir=norm(add(mul(f0,ap),mul(l0,lr)));
+    E=add(add(B,mul(t0,BEND_LEN*Math.sin(kappa)/kappa)),mul(dir,BEND_LEN*(1-Math.cos(kappa))/kappa));
+    const axis=norm(cross(t0,dir));
+    t1=rotAxis(t0,axis,kappa);f1=rotAxis(f0,axis,kappa);l1=rotAxis(l0,axis,kappa);
+  }
+  const th=p.om*DEG;
+  const right=norm(add(mul(l1,Math.cos(th)),mul(t1,-Math.sin(th))));
+  const origin=add(E,mul(f1,0.55));
+  const normal=norm(cross(right,f1));
+  return {E,t:t1,f:f1,l:l1,origin,beam:f1,right,normal,B,t0,dir:kappa<1e-4?null:norm(add(mul(f0,ap),mul(l0,lr))),kappa};
+}
+/* Sample points on the shaft and flexing tip, for the 3D view. */
+function probePoints(p,n=9){
+  const P=probePose(p),pts=[];
+  for(let i=0;i<4;i++){pts.push(esoPt(p.d-BEND_LEN-12+i*4));}
+  for(let i=0;i<=n-5;i++){const q=i/(n-5)*BEND_LEN;
+    if(P.kappa<1e-4){pts.push(add(P.B,mul(P.t0,q)));continue;}
+    const k=P.kappa*q/BEND_LEN;
+    pts.push(add(add(P.B,mul(P.t0,q*Math.sin(k)/Math.max(k,1e-5))),mul(P.dir,q*(1-Math.cos(k))/Math.max(k,1e-5))));}
+  pts.push(add(P.E,mul(P.t,1.6)));
+  return pts;
+}
+/* Similarity of two imaging planes: mean displacement of a grid of sector points. */
+function planeGrid(P){const g=[];
+  for(const r of [3,6,9,12])for(const a of [-30,-10,10,30]){
+    const dir=add(mul(P.beam,Math.cos(a*DEG)),mul(P.right,Math.sin(a*DEG)));
+    g.push(add(P.origin,mul(dir,r)));}
+  return g;}
+function planeScore(a,b){const A_=planeGrid(probePose(a)),B_=planeGrid(probePose(b));
+  let s=0;for(let i=0;i<A_.length;i++)s+=len(sub(A_[i],B_[i]));
+  const m=s/A_.length;return 100*Math.exp(-(m*m)/(2.2*2.2));}
+
+/* ===== The 28 views: names and transducer angles from Hahn et al., JASE 2013, Table 10 and text. ===== */
+const VIEWS=[
+ {id:1,k:'ME5C',n:'ME 5C',zh:'食道中段五腔',g:'ME',ang:'~10°',hint:'比 4C 淺一點或稍前屈，帶進 AV 與 LVOT。'},
+ {id:2,k:'ME4C',n:'ME 4C',zh:'食道中段四腔',g:'ME',ang:'10–20°',hint:'深度約 30–35 cm，稍後屈對準 MV 與心尖；看不到 LVOT。'},
+ {id:3,k:'MEMC',n:'ME MC',zh:'二尖瓣交界',g:'ME',ang:'50–70°',hint:'P3-A2-P1，兩組乳頭肌都明顯。'},
+ {id:4,k:'ME2C',n:'ME 2C',zh:'食道中段二腔',g:'ME',ang:'80–100°',hint:'LA、LAA、LV；RV 離開畫面。下壁在左、前壁在右。'},
+ {id:5,k:'MELAX',n:'ME LAX',zh:'食道中段長軸',g:'ME',ang:'120–140°',hint:'LVOT、AV、近端升主動脈都在同一平面。'},
+ {id:6,k:'MEAVLAX',n:'ME AV LAX',zh:'主動脈瓣長軸',g:'ME',ang:'120–140°',hint:'由 ME LAX 稍退出，遠場瓣葉為 RCC。'},
+ {id:7,k:'MEAscLAX',n:'ME Asc Ao LAX',zh:'升主動脈長軸',g:'ME',ang:'90–110°',hint:'退出並往回轉，RPA 位於升主動脈後方。'},
+ {id:8,k:'MEAscSAX',n:'ME Asc Ao SAX',zh:'升主動脈短軸',g:'ME',ang:'0–30°',hint:'升主動脈、SVC 短軸，以及 MPA 與 RPA。'},
+ {id:9,k:'MERPV',n:'ME R PV',zh:'右肺靜脈',g:'ME',ang:'~0°',hint:'由 Asc Ao SAX 前進並右轉。'},
+ {id:10,k:'MEAVSAX',n:'ME AV SAX',zh:'主動脈瓣短軸',g:'ME',ang:'25–45°',hint:'LCC 近場偏右，NCC 鄰房間隔，RCC 遠場鄰 RVOT。'},
+ {id:11,k:'MERVIO',n:'ME RV I-O',zh:'右室流入流出',g:'ME',ang:'50–70°',hint:'RV 在左、RVOT 在右，環繞中央的 AV。'},
+ {id:12,k:'MEMBTV',n:'ME Mod Bicaval TV',zh:'改良雙腔靜脈 TV',g:'ME',ang:'50–70°',hint:'由 RV I-O 右轉，將 TV 置中。'},
+ {id:13,k:'MEBicaval',n:'ME Bicaval',zh:'雙腔靜脈',g:'ME',ang:'90–110°',hint:'IVC 在左、SVC 在右，看房間隔。'},
+ {id:14,k:'MERLPV',n:'ME R & L PV',zh:'左右肺靜脈',g:'ME',ang:'90–110°',hint:'由 Bicaval 再右轉看右肺靜脈，上肺靜脈在畫面右側。'},
+ {id:15,k:'MELAA',n:'ME LAA',zh:'左心耳',g:'ME',ang:'90–110°',hint:'由左肺靜脈視窗稍右轉、前進或前屈。'},
+ {id:16,k:'TGBasal',n:'TG Basal SAX',zh:'經胃基底短軸',g:'TG',ang:'0–20°',hint:'魚嘴狀 MV：前葉在左、後葉在右。'},
+ {id:17,k:'TGMid',n:'TG Mid SAX',zh:'經胃乳頭肌短軸',g:'TG',ang:'0–20°',hint:'監測主力切面，三條冠狀動脈的供血區同時可見。'},
+ {id:18,k:'TGApical',n:'TG Apical SAX',zh:'經胃心尖短軸',g:'TG',ang:'0–20°',hint:'由 Mid SAX 前進並保持貼胃壁。'},
+ {id:19,k:'TGRVBasal',n:'TG RV Basal',zh:'經胃 RV 基底',g:'TG',ang:'0–20°',hint:'由 Basal SAX 右轉；TV 短軸、RVOT 長軸。'},
+ {id:20,k:'TGRVIO',n:'TG RV I-O',zh:'經胃 RV 流入流出',g:'TG',ang:'0–20°',hint:'由 RV Basal 最大右屈。'},
+ {id:21,k:'DTG5C',n:'Deep TG 5C',zh:'深經胃五腔',g:'TG',ang:'0–20°',hint:'前進到深經胃，前屈常合併左屈；與 LVOT 血流平行。'},
+ {id:22,k:'TG2C',n:'TG 2C',zh:'經胃二腔',g:'TG',ang:'90–110°',hint:'由 Mid SAX 轉到 90–110°；心尖在左、基底在右。'},
+ {id:23,k:'TGRVIn',n:'TG RV Inflow',zh:'經胃 RV 流入',g:'TG',ang:'90–110°',hint:'由 TG 2C 右轉。'},
+ {id:24,k:'TGLAX',n:'TG LAX',zh:'經胃長軸',g:'TG',ang:'120–140°',hint:'看 LVOT 與 AV，可做 Doppler。'},
+ {id:25,k:'DescSAX',n:'Desc Ao SAX',zh:'降主動脈短軸',g:'Ao',ang:'0–10°',hint:'左轉讓探頭面向左胸；縮小影像深度。'},
+ {id:26,k:'DescLAX',n:'Desc Ao LAX',zh:'降主動脈長軸',g:'Ao',ang:'90–100°',hint:'同位置轉到約 90°。'},
+ {id:27,k:'ArchLAX',n:'UE Arch LAX',zh:'主動脈弓長軸',g:'Ao',ang:'0–10°',hint:'沿降主動脈退出，再右轉面向前方。'},
+ {id:28,k:'ArchSAX',n:'UE Arch SAX',zh:'主動脈弓短軸',g:'Ao',ang:'70–90°',hint:'遠場可見 MPA 與 PV。'},
+];
+/*PRESETS*/const PRESETS={"ME5C":{"d":30.3,"rot":-12.4,"ap":-16.6,"lr":1.1,"om":0},"ME4C":{"d":31,"rot":-11.4,"ap":-16.5,"lr":-2.7,"om":16},"MEMC":{"d":31.1,"rot":-13.2,"ap":-17.7,"lr":-2.3,"om":56},"ME2C":{"d":31.1,"rot":-15.9,"ap":-16.2,"lr":-3.6,"om":94},"MELAX":{"d":31.2,"rot":-12.5,"ap":-14.7,"lr":-3.3,"om":140},"MEAVLAX":{"d":32,"rot":1.7,"ap":-3.2,"lr":5.7,"om":127},"MEAscLAX":{"d":27.8,"rot":14.7,"ap":2.1,"lr":2.7,"om":101},"MEAscSAX":{"d":27.7,"rot":4.7,"ap":2.7,"lr":6.8,"om":12},"MERPV":{"d":28.4,"rot":2.9,"ap":-10.9,"lr":1.7,"om":4},"MEAVSAX":{"d":29.7,"rot":8.8,"ap":-8.2,"lr":2.9,"om":34},"MERVIO":{"d":30.6,"rot":5.8,"ap":-7.8,"lr":0.5,"om":61},"MEMBTV":{"d":33.2,"rot":22.6,"ap":-10.7,"lr":-12.6,"om":63},"MEBicaval":{"d":31.3,"rot":31.5,"ap":-19.6,"lr":-10,"om":90},"MERLPV":{"d":33.2,"rot":48,"ap":18.2,"lr":17.6,"om":93},"MELAA":{"d":33.1,"rot":-26.1,"ap":16.7,"lr":22.4,"om":93},"TGBasal":{"d":43.7,"rot":-15.3,"ap":22.9,"lr":6.7,"om":8},"TGMid":{"d":46.1,"rot":-15.7,"ap":11.2,"lr":6.8,"om":6},"TGApical":{"d":47.6,"rot":-15.5,"ap":8.2,"lr":6.8,"om":7},"TGRVBasal":{"d":43,"rot":24,"ap":21.9,"lr":-3,"om":12},"TGRVIO":{"d":43.5,"rot":-26.2,"ap":16.7,"lr":31.7,"om":14},"DTG5C":{"d":53,"rot":-42,"ap":66.7,"lr":-42.3,"om":18},"TG2C":{"d":45.8,"rot":-16.4,"ap":12.6,"lr":6.9,"om":93},"TGRVIn":{"d":45,"rot":12.3,"ap":19.4,"lr":-3.5,"om":101},"TGLAX":{"d":45.6,"rot":-15.4,"ap":14.5,"lr":18,"om":123},"DescSAX":{"d":32,"rot":-116.9,"ap":1.2,"lr":-1.1,"om":4},"DescLAX":{"d":31.7,"rot":-119.5,"ap":0,"lr":-2.3,"om":93},"ArchLAX":{"d":24.7,"rot":-4.1,"ap":23.3,"lr":-9.9,"om":10},"ArchSAX":{"d":24.6,"rot":-4.1,"ap":23.4,"lr":-10.1,"om":90}};/*END*/
+
+/* ===== GLSL: one anatomy definition shared by the ultrasound and the 3D model ===== */
+const fl=x=>{const s=(+x).toFixed(4);return s;};
+const g3=a=>`vec3(${fl(a[0])},${fl(a[1])},${fl(a[2])})`;
+const g4a=(name,arr)=>`const vec4 ${name}[${arr.length}]=vec4[${arr.length}](${arr.map(a=>`vec4(${a.map(fl).join(',')})`).join(',')});\n`;
+const AV_E1=norm(sub([0,0,1],mul(nA,nA[2])));
+const AV_E2=cross(nA,AV_E1)[0]>0?cross(nA,AV_E1):mul(cross(nA,AV_E1),-1);
+const PV_E1=norm(sub([0,0,1],mul(nP,nP[2])));
+const PV_E2=norm(cross(nP,PV_E1));
+const LBL={BG:0,LV:1,RV:2,LA:3,RA:4,AO:5,ARCH:6,DAO:7,MPA:8,RPA:9,LPA:10,SVC:11,IVC:12,RUPV:13,RLPV:14,LUPV:15,LLPV:16,LAA:17,CS:18,AML:19,PML:20,TV:21,RCC:22,LCC:23,NCC:24,PUV:25,
+  W_ANT:26,W_AL:27,W_IL:28,W_INF:29,W_IS:30,W_AS:31,RVW:32,ALPM:33,PMPM:34,CHORD:35,AW:36,VW:37,PERI:38,EFF:39,LIVER:40,AIR:41,FIB:42,FAT:43,RVOT:44,LVOT:45};
+const LABEL_NAMES={1:'LV',2:'RV',3:'LA',4:'RA',5:'Asc Ao',6:'Arch',7:'Desc Ao',8:'MPA',9:'RPA',10:'LPA',11:'SVC',12:'IVC',13:'RUPV',14:'RLPV',15:'LUPV',16:'LLPV',17:'LAA',18:'CS',19:'AML',20:'PML',21:'TV',22:'RCC',23:'LCC',24:'NCC',25:'PV',
+  26:'前壁',27:'前側壁',28:'下側壁',29:'下壁',30:'下中隔',31:'前中隔',33:'ALPM',34:'PMPM',39:'積液',40:'肝',44:'RVOT',45:'LVOT'};
+
+const ANATOMY_GLSL=()=>{
+const defs=Object.entries(LBL).map(([k,v])=>`#define L_${k} ${v}.0`).join('\n');
+const echo=new Array(48).fill(0.05);
+const E=(k,v)=>echo[LBL[k]]=v;
+E('BG',0.018);['LV','RV','LA','RA','AO','ARCH','DAO','MPA','RPA','LPA','SVC','IVC','RUPV','RLPV','LUPV','LLPV','LAA','CS','RVOT','LVOT'].forEach(k=>E(k,0.006));
+['AML','PML','TV','RCC','LCC','NCC','PUV'].forEach(k=>E(k,0.85));
+['W_ANT','W_AL','W_IL','W_INF','W_IS','W_AS','RVW'].forEach(k=>E(k,0.24));
+E('ALPM',0.3);E('PMPM',0.3);E('CHORD',0.6);E('AW',0.34);E('VW',0.42);E('PERI',0.8);E('EFF',0.01);E('LIVER',0.2);E('AIR',1.0);E('FIB',0.7);E('FAT',0.075);
+return `
+${defs}
+const vec3 U=${g3(U)},S=${g3(S)},A=${g3(A)};
+const vec3 AVc=${g3(AN.AV)},nA=${g3(nA)},AVe1=${g3(AV_E1)},AVe2=${g3(AV_E2)};
+const vec3 PVc=${g3(AN.PV)},nP=${g3(nP)},PVe1=${g3(PV_E1)},PVe2=${g3(PV_E2)};
+const vec3 hAV=vec3(-0.8,-1.8,2.1);
+${g4a('AO',AOc)}${g4a('PAm',PAc)}${g4a('RPAc',RPAc)}${g4a('LPAc',LPAc)}${g4a('SVCc',SVCc)}${g4a('IVCc',IVCc)}
+${g4a('RUPVc',RUPVc)}${g4a('RLPVc',RLPVc)}${g4a('LUPVc',LUPVc)}${g4a('LLPVc',LLPVc)}${g4a('LAAc',LAAc)}${g4a('CSc',CSc)}${g4a('RVOTc',RVOTc)}${g4a('AIRc',AIRc)}${g4a('AIRc2',AIRc2)}
+const float ECHO[48]=float[48](${echo.map(fl).join(',')});
+uniform float uE,uMVo,uTVo,uAVo,uPVo,uFS,uVol,uEff,uMR;
+uniform vec3 uRW;
+float ss(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
+float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float sdEll(vec3 p,vec3 r){float k0=length(p/r),k1=length(p/(r*r));return k0*(k0-1.)/max(k1,1e-4);}
+float seg2(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}
+float capR(vec3 p,vec4 a,vec4 b){vec3 pa=p-a.xyz,ba=b.xyz-a.xyz;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h)-mix(a.w,b.w,h);}
+float chain4(vec3 p,vec4 a,vec4 b,vec4 c,vec4 d){return min(min(capR(p,a,b),capR(p,b,c)),capR(p,c,d));}
+float chain3(vec3 p,vec4 a,vec4 b,vec4 c){return min(capR(p,a,b),capR(p,b,c));}
+vec3 hOf(vec3 q){return vec3(dot(q,U),dot(q,S),dot(q,A));}
+vec3 warp(vec3 p){vec3 h=hOf(p);
+  float r=length(h.yz-vec2(-1.5,.5));
+  float w=(1.-ss(.8,8.4,h.x))*ss(-8.,-1.5,h.x)*(1.-ss(6.,11.,r));
+  float D=uE*(.95+.75*ss(-2.5,-4.6,h.y));
+  return p-U*D*w;}
+float lvMotion(float ang,float l){float d=0.;
+  d=max(d,uRW.x*ss(.30,.62,cos(ang-1.92)));
+  d=max(d,uRW.x*ss(5.2,7.,l));
+  d=max(d,uRW.y*ss(.30,.62,cos(ang+.17)));
+  d=max(d,uRW.z*ss(.30,.62,cos(ang+2.27)));
+  return 1.-d;}
+float leaflets(vec3 c,float Rw,float Rp,float o,out float which){
+  which=0.;float q2=1.-c.y*c.y/(Rw*Rw);if(q2<=0.||c.x<-.3||c.x>3.2)return 9.;
+  float sq=sqrt(q2),cc=Rp*sq;vec2 q=vec2(c.z,c.x);
+  float cp=-.30*cc,cz=.42+.42*sq;
+  vec2 Ha=vec2(cc,0.),Ma=mix(vec2(.45*cc,.30),vec2(cc*.92,1.15),o),Ta=mix(vec2(cp,cz),vec2(cc*.62,2.2*sq),o);
+  vec2 Hp=vec2(-cc,0.),Mp=mix(vec2(-.72*cc,.33),vec2(-cc*1.02,.62),o),Tp=mix(vec2(cp-.02,cz-.03),vec2(-cc*.86,1.25*sq),o);
+  float da=min(seg2(q,Ha,Ma),seg2(q,Ma,Ta)),dp=min(seg2(q,Hp,Mp),seg2(q,Mp,Tp));
+  which=da<dp?0.:1.;return min(da,dp)-.075;}
+float cusps(vec3 c,float R,float o,out float which){
+  which=0.;float h=c.z;if(h<-.05||h>1.3)return 9.;
+  float ang=atan(c.y,c.x),sec=floor(ang/2.0944+.5);which=sec;float a=ang-sec*2.0944;
+  vec2 q=length(c.xy)*vec2(cos(a),abs(sin(a)));
+  float t=ss(0.,.7,h),rm=mix(R*.98,mix(.03,R*.74,o),t);
+  return seg2(q,vec2(rm,0.),R*vec2(.5,.866))-.05;}
+void anatomy(vec3 pw,out float id,out float solid){
+  vec3 p=warp(pw),h=hOf(p);
+  id=L_BG;
+  float z=h.x,mvW=dot(h.yz,vec2(.76,.65)),mvP=dot(h.yz,vec2(-.65,.76));
+  float zT=h.x-.7,tvW=h.z+.2,tvP=-(h.y+4.9);
+  // Left ventricle
+  float lv=h.x,lx=h.y+.5,ly=h.z-.7,rho=length(vec2(lx,ly)),ang=atan(ly,lx);
+  float m=lvMotion(ang,lv),Ri=uVol*2.45*(1.-uFS*uE*m),Ro=sqrt(Ri*Ri+5.56);
+  float lc=3.2,La=(lv>lc?5.0-.5*uE*m:4.4)*mix(1.,uVol,.5),Lo=(lv>lc?5.6:4.75);
+  vec3 lvv=vec3(lv-lc,lx,ly);
+  float trab=(.05*sin(7.*ang+lv*1.3)+.04*sin(13.*ang-lv*2.1))*ss(3.,6.5,lv);
+  float dLVi=sdEll(lvv,vec3(La,Ri,Ri))+trab;
+  float neckV=sdEll(vec3(z-.5,mvW,mvP),vec3(1.5,1.8,1.42));
+  dLVi=smin(dLVi,neckV,.5);dLVi=max(dLVi,-z);
+  float clipBase=-(z+.15+1.0*ss(0.,2.,mvP));
+  float dLVo=max(sdEll(lvv,vec3(Lo,Ro,Ro)),clipBase);
+  float lvot=capR(h,vec4(2.2,-1.2,1.2,1.25),vec4(hAV,1.12));
+  float dLV=smin(dLVi,lvot,.5);
+  // Papillary muscles grow out of the wall (base on the endocardium, tip toward the leaflets), so they are carved out of the cavity.
+  vec3 L0=vec3(0.,-.5,.7),c1=vec3(0.,.707,.707),c2=vec3(0.,-.17,-.985);
+  vec3 a1=L0+vec3(5.2,0.,0.)+c1*Ri*1.02,b1=L0+vec3(2.9,0.,0.)+c1*Ri*.68;
+  vec3 a2=L0+vec3(5.2,0.,0.)+c2*Ri*1.02,b2=L0+vec3(2.9,0.,0.)+c2*Ri*.68;
+  float pap1=capR(h,vec4(a1,.68),vec4(b1,.32)),pap2=capR(h,vec4(a2,.68),vec4(b2,.32));
+  dLV=-smin(-dLV,min(pap1,pap2),.3);
+  // Aorta (needed before the RV, which must not run into the aortic root)
+  float dAo=9.;int iAo=0;
+  for(int i=0;i<12;i++){float d=capR(p,AO[i],AO[i+1]);if(d<dAo){dAo=d;iAo=i;}}
+  vec3 ac=p-AVc;vec3 av=vec3(dot(ac,AVe1),dot(ac,AVe2),dot(ac,nA));
+  float sinus=min(min(length(av-vec3(.55,0.,.8)),length(av-vec3(-.275,.476,.8))),length(av-vec3(-.275,-.476,.8)))-1.12;
+  dAo=smin(dAo,sinus,.25);
+  // Right ventricle: an envelope wrapped around the septal side of the LV, minus the LV itself.
+  // The cavity is therefore a crescent in short axis and a triangle in the 4C, and shares the septum with the LV.
+  float sc=1.-.18*uE;
+  vec3 rq=h-vec3(3.3,-3.1,.9);
+  float trabR=.09*sin(5.*rq.x+2.*rq.z)*sin(4.*rq.y-3.*rq.x+1.)*ss(3.5,6.5,h.x);
+  float rvE=sdEll(rq,vec3(4.3,3.3*sc,3.8*mix(1.,sc,.5)))+trabR;
+  rvE=max(rvE,.9-h.x+.55*max(-.4-h.z,0.));   // keep the basal RV off the posterior crux (CS, IVC); inflow and outflow join it from above
+  float rvot=chain3(p,RVOTc[0],RVOTc[1],RVOTc[2]);
+  float neckR=sdEll(vec3(zT-.5,tvW,tvP),vec3(1.4,1.85,1.7));
+  float dRV0=smin(smin(rvE,rvot,.7),neckR,.5);
+  dRV0=max(dRV0,-zT);
+  float dRVb=max(max(dRV0,-dLVo),-(dAo-.15));
+  // Moderator band from the septum to the anterior papillary muscle on the free wall
+  float rvFree=-3.1-2.75*sc;
+  float mb=min(capR(h,vec4(4.9,-3.5,.7,.17),vec4(5.6,rvFree+.15,1.9,.22)),length(h-vec3(5.4,rvFree+.35,1.9))-.42);
+  // Atria
+  float dLAe=sdEll(h-vec3(-2.6,.1,.8),vec3(2.3,2.7,2.6));
+  float neckA=sdEll(vec3(z+.5,mvW,mvP),vec3(1.0,1.9,1.48));
+  dLAe=max(smin(dLAe,neckA,.5),z);
+  float dRAe=sdEll(h-vec3(-1.2,-5.15,-.4),vec3(2.7,2.95,2.9));
+  float neckB=sdEll(vec3(zT+.5,tvW,tvP),vec3(1.0,1.9,1.75));
+  dRAe=max(smin(dRAe,neckB,.5),zT);
+  // One shared interatrial septum, thin over the fossa ovalis
+  float ias=mix(.1,.3,ss(.7,1.2,length(vec2(h.x+2.0,h.z+.1))));
+  dRAe=max(dRAe,-(dLAe-ias));
+  float dRUPV=capR(p,RUPVc[0],RUPVc[1]),dRLPV=capR(p,RLPVc[0],RLPVc[1]),dLUPV=capR(p,LUPVc[0],LUPVc[1]),dLLPV=capR(p,LLPVc[0],LLPVc[1]);
+  float dLAA=chain3(p,LAAc[0],LAAc[1],LAAc[2]);
+  float dLAall=smin(smin(smin(dLAe,dRUPV,.4),smin(dRLPV,dLUPV,.01),.4),smin(dLLPV,dLAA,.01),.4);
+  float dSVC=chain4(p,SVCc[0],SVCc[1],SVCc[2],SVCc[3]),dIVC=chain4(p,IVCc[0],IVCc[1],IVCc[2],IVCc[3]);
+  float dCS=min(min(capR(p,CSc[0],CSc[1]),capR(p,CSc[1],CSc[2])),min(min(capR(p,CSc[2],CSc[3]),capR(p,CSc[3],CSc[4])),capR(p,CSc[4],CSc[5])));
+  float dRAall=smin(smin(dRAe,dSVC,.5),dIVC,.5);
+  // Pulmonary arteries
+  float dMPA=chain3(p,PAm[0],PAm[1],PAm[2]);
+  float dRPA=chain4(p,RPAc[0],RPAc[1],RPAc[2],RPAc[3]),dLPA=chain3(p,LPAc[0],LPAc[1],LPAc[2]);
+  float dPA=min(min(dMPA,dRPA),dLPA);
+  vec3 pc=p-PVc;vec3 pv=vec3(dot(pc,PVe1),dot(pc,PVe2),dot(pc,nP));
+  float dAir=min(min(capR(p,AIRc[0],AIRc[1]),capR(p,AIRc[1],AIRc[2])),min(capR(p,AIRc[2],AIRc[3]),capR(p,AIRc2[0],AIRc2[1])));
+  // Liver
+  float dLiver=sdEll(p-vec3(-6.,-12.,1.5),vec3(9.,5.6,8.5));
+  // Heart surface for the pericardium and the 3D model
+  float dVein=min(min(dRUPV,dRLPV),min(dLUPV,dLLPV));
+  float rvO=max(dRV0-.38,-(dAo-.15));
+  float heart=min(min(min(dLVo,rvO),min(dLAall-.18,dRAall-.18)),dAo-.2);
+  // Pericardial sac: a smoothed envelope that bridges the AV, interventricular and interatrial grooves (filled with fat).
+  float hs=smin(smin(smin(dLVo,rvO,2.),smin(dLAall-.18,dRAall-.18,4.),2.),dAo-.2,1.2);
+  solid=min(min(min(heart,dPA-.18),min(dSVC-.15,dIVC-.15)),dVein-.12);solid=min(solid,dCS-.08);
+  // Valves take priority: they are thin and sit inside the blood pool.
+  float w;
+  float dMV=leaflets(vec3(z,mvW,mvP),1.75,1.38,uMVo,w);
+  if(dMV<0.&&dAo>.1){id=w<.5?L_AML:L_PML;return;}
+  float dTV=leaflets(vec3(zT,tvW,tvP),1.75,1.62,uTVo,w);
+  if(dTV<0.){id=L_TV;return;}
+  float dAV=cusps(av,1.2,uAVo,w);
+  if(dAV<0.){id=w==0.?L_RCC:(w>0.?L_LCC:L_NCC);return;}
+  float dPV=cusps(pv,1.15,uPVo,w);
+  if(dPV<0.){id=L_PUV;return;}
+  // Annuli
+  float annM=length(vec2(z,length(vec2(mvW/1.75,mvP/1.38))*1.55-1.55));
+  if(annM<.16){id=L_FIB;return;}
+  if(dAir<0.){id=L_AIR;return;}
+  if(dAo<0.){id=iAo<4?L_AO:(iAo<7?L_ARCH:L_DAO);return;}
+  if(dAo<.17){id=L_VW;return;}
+  if(dMPA<0.){id=L_MPA;return;}if(dRPA<0.){id=L_RPA;return;}if(dLPA<0.){id=L_LPA;return;}
+  if(dPA<.15){id=L_VW;return;}
+  // Papillary muscles and chordae
+  if(dLVo<0.&&dLVi<.6){if(pap1<0.){id=L_ALPM;return;}if(pap2<0.){id=L_PMPM;return;}}
+  float tz=mix(.8,2.0,uMVo);
+  float ch=min(capR(h,vec4(b1,.04),vec4(tz,.70,.75,.03)),capR(h,vec4(b1,.04),vec4(tz,1.05,.15,.03)));
+  ch=min(ch,min(capR(h,vec4(b2,.04),vec4(tz,-.75,-.8,.03)),capR(h,vec4(b2,.04),vec4(tz,.1,-1.0,.03))));
+  if(ch<0.&&dLV<0.){id=L_CHORD;return;}
+  if(dLV<0.){id=lvot<dLVi?L_LVOT:L_LV;return;}
+  if(dLVo<0.){float g=ang+.17; // septal and lateral segment boundaries set so the 4C plane meets inferoseptal and anterolateral walls
+    float t=fract((g+3.14159)/6.28318)*6.; int k=int(t);
+    id=k==0?L_W_IS:(k==1?L_W_INF:(k==2?L_W_IL:(k==3?L_W_AL:(k==4?L_W_ANT:L_W_AS))));return;}
+  if(dCS<0.){id=L_CS;return;}if(dCS<.1){id=L_AW;return;}
+  if(dRVb<0.){if(mb<0.){id=L_RVW;return;}id=rvot<rvE?L_RVOT:L_RV;return;}
+  if(dLAall<0.){float k=min(min(dRUPV,dRLPV),min(dLUPV,dLLPV));
+    if(dLAe<0.){id=L_LA;return;}
+    if(dLAA<k){id=L_LAA;return;}
+    id=k==dRUPV?L_RUPV:(k==dRLPV?L_RLPV:(k==dLUPV?L_LUPV:L_LLPV));return;}
+  if(dRAall<0.){id=dRAe<0.?L_RA:(dSVC<dIVC?L_SVC:L_IVC);return;}
+  if(rvO<0.&&max(dLAall,dRAall)>.1){id=L_RVW;return;}
+  if(dLAall<.17||dRAall<.17){id=L_AW;return;}
+  // Epicardial fat (thick in the grooves, patchy over the ventricles), then effusion, then the bright parietal pericardium.
+  float fatT=.05+.18*max(0.,sin(1.7*p.x+.9*p.y)*sin(1.3*p.z-1.1*p.y+1.))+.35*(1.-ss(.4,1.6,abs(h.x-.4)))+.15*ss(5.5,8.,h.x);
+  float g=hs-fatT;
+  if(heart>0.){
+    if(g<0.){id=L_FAT;return;}
+    if(g<uEff){id=L_EFF;return;}
+    if(g<uEff+.13){id=L_PERI;return;}}
+  if(dLiver<0.){id=L_LIVER;return;}
+  if(dLiver<.12){id=L_PERI;return;}
+  if(g<uEff+.8){id=L_FAT;return;}
+}`;};
+if(typeof module!=='undefined')module.exports={add,sub,mul,dot,cross,len,norm,DEG,AN,VIEWS,PRESETS,probePose,planeScore,H,U,S,A,nA,nP,esoPt};
+</script>
+
+<script id="tee-app">
+"use strict";
+const $=id=>document.getElementById(id);
+const TEST=location.hash==='#test';
+const SECTOR_HALF=45*DEG, NB=256, NS=640, VOL=128;
+const BOX_MIN=[-13,-14,-11], BOX_SIZE=[24,28,22];
+
+const VS=`#version 300 es
+out vec2 v;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);v=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
+
+const FS_BEAM=()=>`#version 300 es
+precision highp float;precision highp int;
+in vec2 v;out vec4 o;
+uniform vec3 uO,uB,uR;uniform float uDepth,uHalf,uFlowOn;
+${ANATOMY_GLSL()}
+float h31(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float gauss(float d,float s){return exp(-d*d/(s*s));}
+vec3 flow(vec3 p,float id){vec3 h=hOf(p);vec3 v=vec3(0.);
+  float rad=length(h.yz);
+  float mf=uMVo,af=uAVo;
+  if(id==L_LV){
+    v=U*.7*mf*gauss(rad,1.5)*(1.-ss(2.,7.5,h.x));
+    v+=normalize(AVc-p)*.9*af*ss(5.5,1.,h.x);
+  }else if(id==L_LVOT){v=normalize(AVc-p)*1.05*af;}
+  else if(id==L_AO){v=nA*1.1*af;}
+  else if(id==L_ARCH){v=normalize(vec3(.8,.05,-.6))*.9*af;}
+  else if(id==L_DAO){v=vec3(0.,-.9*af,0.);}
+  else if(id==L_LA){v=normalize(-p)*.35*mf;
+    float axial=-h.x,off=length(h.yz-vec2(.2,-.1));
+    float jet=uMR*(1.-mf)*(1.-af*.2)*gauss(off,.2+axial*.15)*ss(.05,.4,axial)*(1.-ss(3.6,5.,axial));
+    v+=(-U)*3.2*jet*step(uE,1.5)*ss(.1,.2,uE);}
+  else if(id==L_RA||id==L_SVC||id==L_IVC){v=normalize(${g3(AN.TV)}-p)*.28*(.4+.6*uTVo);}
+  else if(id==L_RV){v=U*.5*uTVo*gauss(length(h.yz-vec2(-4.9,-.2)),1.6)*(1.-ss(2.,6.5,h.x));v+=normalize(PVc-p)*.45*uPVo;}
+  else if(id==L_RVOT||id==L_MPA){v=normalize(PVc+nP*2.-p)*.75*uPVo;}
+  else if(id==L_RPA||id==L_LPA){v=normalize(vec3(id==L_RPA?-.9:.9,-.1,-.3))*.55*uPVo;}
+  else if(id==L_RUPV||id==L_RLPV||id==L_LUPV||id==L_LLPV){v=normalize(${g3(AN.LA)}-p)*.35;}
+  return v;}
+void main(){
+  float a=(v.x-.5)*2.*uHalf,r=v.y*uDepth;
+  vec3 dir=cos(a)*uB+sin(a)*uR,p=uO+dir*r;
+  float id,solid;anatomy(p,id,solid);
+  int k=int(id+.5);
+  vec3 q=warp(p);
+  float n=vn(q*13.)*.55+vn(q*23.+7.)*.45;
+  float sp=pow(n*1.45,2.4)*1.2;
+  float tex=.75+.5*vn(q*1.6+3.);
+  float e=ECHO[k]*sp*tex;
+  float at=id==L_AIR?1.:(id==L_LIVER||id>=L_W_ANT&&id<=L_RVW?.03:.015);
+  float vel=0.;
+  if(uFlowOn>.5&&ECHO[k]<.02){vec3 f=flow(p,id);vel=dot(f,-dir);}
+  o=vec4(sqrt(clamp(e,0.,1.)),id/255.,at,clamp(vel/4.+.5,0.,1.));
+}`;
+
+const FS_RF=`#version 300 es
+precision highp float;
+in vec2 v;out vec4 o;
+uniform sampler2D tBeam;uniform vec2 uRes;uniform float uGain,uFrame,uDepth;
+float rnd(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233))+uFrame)*43758.5453);}
+float e(vec2 uv){float s=texture(tBeam,uv).r;return s*s;}
+void main(){
+  vec2 px=1./uRes;
+  float T=0.;for(int k=0;k<40;k++){T+=texture(tBeam,vec2(v.x,(float(k)+.5)/40.*v.y)).b;}
+  T=T*v.y*uDepth/40.*(1./.3);
+  float lat=mix(1.,3.2,v.y*uDepth/16.);
+  /* Point-spread function: wide laterally (widening with depth), short axially, so speckle grains are
+     elongated across the beam as on a real scanner. */
+  float sum=0.,w=0.;
+  for(int j=-1;j<=1;j++)for(int i=-2;i<=2;i++){float g=exp(-float(i*i)/2.5-float(j*j)/1.1);
+    sum+=g*e(v+vec2(float(i)*lat*px.x*.5,float(j)*px.y));w+=g;}
+  float I=sum/w;
+  float ax=(e(v)-e(v-vec2(0.,2.*px.y)));
+  I+=max(ax,0.)*1.6;
+  float atten=exp(-T*.55);
+  // electronic noise, smeared laterally like everything else on a beam line
+  vec2 nc=floor(gl_FragCoord.xy/vec2(2.,1.));
+  float noise=rnd(nc)*rnd(nc.yx+3.);
+  I=I*atten+ .0009*noise*(1.+2.2*v.y)+.0013*exp(-v.y*uDepth*1.1)*noise*14.;
+  float g=mix(8.,180.,uGain);
+  float L=clamp(log(1.+I*g)/log(1.+g*.55),0.,1.);
+  L=mix(L,L*L*(3.-2.*L),.35);   // gray map: gentle S-curve, deeper blood pool, softer tissue shoulder
+  o=vec4(L,0.,0.,1.);
+}`;
+
+const FS_SCAN=`#version 300 es
+precision highp float;
+in vec2 v;out vec4 o;
+uniform sampler2D tRF,tBeam;uniform vec2 uSize,uApex;uniform float uScale,uHalf,uDepth,uAnat,uColor;uniform vec4 uROI;
+uniform vec3 uPal[48];
+void main(){
+  vec2 px=vec2(v.x*uSize.x,(1.-v.y)*uSize.y)-uApex;
+  float r=length(px)/uScale,a=atan(px.x,px.y);
+  if(r>uDepth||abs(a)>uHalf){o=vec4(0.,0.,0.,1.);return;}
+  vec2 uv=vec2(a/uHalf*.5+.5,r/uDepth);
+  float L=texture(tRF,uv).r;
+  L*=mix(.78,1.,smoothstep(0.,.14,1.-abs(a)/uHalf));   // beam roll-off at the edges of the sector
+  vec3 c=vec3(L)*vec3(1.,.98,.935);
+  ivec2 sz=textureSize(tBeam,0);
+  ivec2 ij=ivec2(uv*vec2(sz));
+  vec4 b=texelFetch(tBeam,ij,0);
+  if(uAnat>.5){int id=int(b.g*255.+.5);c=mix(uPal[id],vec3(L),.18);}
+  if(uColor>.5){
+    float inROI=step(abs(a-uROI.x),uROI.y)*step(uROI.z,r)*step(r,uROI.w);
+    float vel=(b.a-.5)*4.;
+    if(inROI>.5&&abs(vel)>.04){
+      float ny=.65,w=fract(vel/(2.*ny)+.5)*2.-1.;
+      float m=abs(w);
+      vec3 pos=mix(vec3(.45,.0,.0),mix(vec3(1.,.15,.05),vec3(1.,.9,.3),m),m);
+      vec3 neg=mix(vec3(.0,.05,.5),mix(vec3(.05,.3,1.),vec3(.4,.95,1.),m),m);
+      c=w>0.?pos:neg;
+      if(abs(vel)>1.3){float n=fract(sin(dot(floor(vec2(ij)/vec2(2.,6.)),vec2(12.9,78.2)))*43758.5);
+        c=n<.34?vec3(.96,.86,.2):(n<.67?vec3(.1,.85,.8):vec3(.15,.75,.3));}
+    }
+    float e=abs(abs(a-uROI.x)-uROI.y)*r;float e2=min(abs(r-uROI.z),abs(r-uROI.w));
+    if(inROI>.5&&(e<.04||e2<.04))c=vec3(.55);
+    else if(step(abs(a-uROI.x),uROI.y+.003)*step(uROI.z-.05,r)*step(r,uROI.w+.05)>.5&&inROI<.5)c=vec3(.55);
+  }
+  float edgePx=min((uDepth-r)*uScale,(uHalf-abs(a))*r*uScale);   // anti-aliased fan border
+  o=vec4(c*clamp(edgePx,0.,1.),1.);
+}`;
+
+const FS_BLIT=`#version 300 es
+precision highp float;in vec2 v;out vec4 o;uniform sampler2D t;
+void main(){o=texture(t,v);}`;
+
+const FS_BAKE=()=>`#version 300 es
+precision highp float;precision highp int;
+in vec2 v;out vec4 o;
+uniform float uZ;uniform vec3 uBoxMin,uBoxSize;uniform int uTaps;
+${ANATOMY_GLSL()}
+/* Colours only: the alpha channel (the distance field) is untouched. Cut faces show the interior palette,
+   the outer surface takes the colour of the structure just beneath it, so the aorta reads red, the PA and cavae blue. */
+vec3 col(float id){
+  if(id==L_AO||id==L_ARCH||id==L_DAO)return vec3(.58,.07,.07);
+  if(id==L_LV||id==L_LA||id==L_LVOT||id==L_LAA||id==L_RUPV||id==L_RLPV||id==L_LUPV||id==L_LLPV)return vec3(.50,.06,.07);
+  if(id==L_RV||id==L_RA||id==L_MPA||id==L_RPA||id==L_LPA||id==L_SVC||id==L_IVC||id==L_RVOT||id==L_CS)return vec3(.12,.15,.42);
+  if(id>=L_AML&&id<=L_PUV||id==L_FIB||id==L_CHORD)return vec3(.95,.89,.74);
+  if(id>=L_W_ANT&&id<=L_W_AS)return vec3(.66,.26,.22);
+  if(id==L_RVW)return vec3(.68,.30,.26);
+  if(id==L_ALPM||id==L_PMPM)return vec3(.74,.34,.28);
+  if(id==L_AW)return vec3(.72,.38,.33);
+  if(id==L_VW)return vec3(.86,.74,.66);
+  return vec3(.70,.34,.28);}
+const vec3 TAP[7]=vec3[7](vec3(0.),vec3(.6,0.,0.),vec3(-.6,0.,0.),vec3(0.,.6,0.),vec3(0.,-.6,0.),vec3(0.,0.,.6),vec3(0.,0.,-.6));
+vec3 skin(vec3 p){
+  float ao=0.,pa=0.,cv=0.,pv=0.,la=0.,ra=0.,rv=0.;
+  for(int i=0;i<uTaps;i++){float id,s;anatomy(p+TAP[i],id,s);
+    if(id==L_AO||id==L_ARCH||id==L_DAO)ao=1.;
+    else if(id==L_MPA||id==L_RPA||id==L_LPA)pa=1.;
+    else if(id==L_SVC||id==L_IVC||id==L_CS)cv=1.;
+    else if(id==L_RUPV||id==L_RLPV||id==L_LUPV||id==L_LLPV)pv=1.;
+    else if(id==L_LA||id==L_LAA)la=1.;
+    else if(id==L_RA)ra=1.;
+    else if(id==L_RV||id==L_RVOT||id==L_RVW)rv=1.;}
+  if(ao>.5)return vec3(.74,.25,.22);
+  if(pa>.5)return vec3(.36,.45,.70);
+  if(cv>.5)return vec3(.34,.41,.66);
+  if(pv>.5)return vec3(.66,.30,.35);
+  vec3 h=hOf(warp(p));
+  vec3 m=vec3(.62,.27,.24);
+  if(la>.5)m=vec3(.66,.31,.30);else if(ra>.5)m=vec3(.56,.31,.37);else if(rv>.5)m=vec3(.64,.29,.25);
+  // epicardial fat: the AV groove and the apex, the same places the ultrasound puts it
+  float fat=.8*(1.-ss(.4,1.6,abs(h.x-.4)))+.35*ss(5.5,8.,h.x);
+  return mix(m,vec3(.82,.68,.44),clamp(fat*.8,0.,.65));}
+void main(){
+  vec3 p=uBoxMin+uBoxSize*vec3(v,uZ);
+  float id,solid;anatomy(p,id,solid);
+  vec3 c=solid>-.45&&solid<.7?skin(p):col(id);
+  o=vec4(c,clamp(.5-solid/8.,0.,1.));
+}`;
+
+const FS_3D=`#version 300 es
+precision highp float;precision highp sampler3D;
+in vec2 v;out vec4 o;
+uniform sampler3D tA,tB;uniform sampler2D tScan;
+uniform float uMix,uCut,uAspect,uHalf,uDepth,uScale;
+uniform vec3 uCam,uFwd,uRgt,uUp,uBoxMin,uBoxSize,uO,uB,uR,uN;
+uniform vec2 uSize,uApex;
+uniform vec4 uProbe[10];uniform vec3 uEso[14];
+float volD(vec3 p){vec3 t=(p-uBoxMin)/uBoxSize;float a=mix(texture(tA,t).a,texture(tB,t).a,uMix);return (.5-a)*8.;}
+vec3 volC(vec3 p){vec3 t=(p-uBoxMin)/uBoxSize;return mix(texture(tA,t).rgb,texture(tB,t).rgb,uMix);}
+float capsule(vec3 p,vec4 a,vec4 b){vec3 pa=p-a.xyz,ba=b.xyz-a.xyz;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h)-mix(a.w,b.w,h);}
+float probeD(vec3 p){float d=99.;for(int i=0;i<9;i++)d=min(d,capsule(p,uProbe[i],uProbe[i+1]));return d;}
+float cutD(vec3 p){return uCut*dot(p-uO,uN)*sign(dot(uCam-uO,uN));}
+float sceneV(vec3 p){float d=volD(p);if(uCut!=0.)d=max(d,cutD(p));return d;}
+vec2 box(vec3 ro,vec3 rd,vec3 lo,vec3 hi){vec3 a=(lo-ro)/rd,b=(hi-ro)/rd;vec3 mn=min(a,b),mx=max(a,b);return vec2(max(max(mn.x,mn.y),mn.z),min(min(mx.x,mx.y),mx.z));}
+float rayseg(vec3 ro,vec3 rd,vec3 a,vec3 b){vec3 ba=b-a,oa=ro-a;float d=dot(rd,ba),bb=dot(ba,ba);float ob=dot(oa,ba),oo=dot(oa,rd);
+  float den=bb-d*d;float t=clamp((ob-oo*d)/max(den,1e-4),0.,1.);float s=max(dot(a+ba*t-ro,rd),0.);return length(ro+rd*s-(a+ba*t));}
+/* Shading is done in linear light (colours squared on the way in, square-rooted on the way out) with a filmic curve,
+   so highlights roll off instead of clipping. */
+vec3 lin(vec3 c){return c*c;}
+vec3 film(vec3 x){vec3 a=x*(2.51*x+.03),b=x*(2.43*x+.59)+.14;return clamp(a/b,0.,1.);}
+vec3 volN(vec3 p){vec3 e=vec3(.3,0.,0.);
+  return normalize(vec3(volD(p+e.xyy)-volD(p-e.xyy),volD(p+e.yxy)-volD(p-e.yxy),volD(p+e.yyx)-volD(p-e.yyx)));}
+void main(){
+  vec2 q=(v*2.-1.)*vec2(uAspect,1.)*.42;
+  vec3 rd=normalize(uFwd+q.x*uRgt+q.y*uUp),ro=uCam;
+  vec2 vq=(v-vec2(.5,.62))*vec2(uAspect,1.);
+  vec3 bg=lin(mix(vec3(.105,.135,.165),vec3(.035,.045,.055),clamp(length(vq)*1.25,0.,1.)));
+  vec3 c=bg;
+  vec2 bx=box(ro,rd,uBoxMin,uBoxMin+uBoxSize);
+  float tHit=1e5;
+  float t=max(bx.x,0.)+.01,te=bx.y;
+  bool inBox=bx.x<bx.y&&bx.y>0.;
+  if(inBox){for(int i=0;i<96&&t<te;i++){vec3 p=ro+rd*t;float d=sceneV(p);
+    if(d<.02){tHit=t;break;}t+=max(d*.8,.05);}
+    if(tHit<1e5){for(int i=0;i<3;i++)tHit+=sceneV(ro+rd*tHit)*.9;}}
+  float tp=0.;float tpHit=1e5;
+  for(int i=0;i<40;i++){float d=probeD(ro+rd*tp);if(d<.01){tpHit=tp;break;}tp+=d;if(tp>120.)break;}
+  vec3 K=normalize(uRgt*.45+uUp*.8-uFwd*.45),Kc=vec3(1.,.93,.85)*2.1;
+  vec3 F=normalize(-uRgt*.8+uUp*.05-uFwd*.35),Fc=vec3(.45,.58,.78)*.55;
+  if(tHit<1e5&&tHit<tpHit){
+    vec3 p=ro+rd*tHit;float cd=abs(cutD(p));
+    vec3 al=lin(volC(p));
+    if(uCut!=0.&&cd<.08){
+      // cut face: evenly lit, darkened slightly toward the far side so the section reads as a slab
+      vec3 n=uN*sign(dot(uCam-uO,uN));
+      c=al*(.55+.55*max(dot(n,K),0.))+al*.25;
+    }else{
+      vec3 n=volN(p);
+      float ao=0.;for(int k=1;k<=3;k++){float h=.5*float(k);ao+=max(h-sceneV(p+n*h),0.)/h/float(k);}
+      ao=clamp(1.-.62*ao,.15,1.);
+      float nv=max(dot(n,-rd),0.);
+      float dk=max((dot(n,K)+.3)/1.3,0.),df=max(dot(n,F),0.);
+      vec3 amb=mix(vec3(.10,.07,.07),vec3(.26,.30,.36),n.y*.5+.5);
+      vec3 sss=al*vec3(1.,.42,.32)*pow(max(-dot(n,K)+.2,0.),1.5)*.35;   // light bleeding through thin tissue
+      float fr=.04+.96*pow(1.-nv,5.);
+      vec3 hv=normalize(K-rd);
+      float sp=pow(max(dot(n,hv),0.),56.)*(.25+fr)*.9;
+      c=al*(amb*ao+Kc*dk*mix(.55,1.,ao)+Fc*df)+sss+Kc*sp*ao*.35;
+      c+=vec3(.30,.42,.55)*pow(1.-nv,3.)*.22*ao;
+    }
+    c=mix(c,bg,1.-exp(-max(tHit-34.,0.)*.03));
+  }else if(tpHit<1e5){
+    vec3 p=ro+rd*tpHit;vec3 e=vec3(.03,0.,0.);
+    vec3 n=normalize(vec3(probeD(p+e.xyy)-probeD(p-e.xyy),probeD(p+e.yxy)-probeD(p-e.yxy),probeD(p+e.yyx)-probeD(p-e.yyx)));
+    float near=1.-smoothstep(1.15,1.4,length(p-uO));
+    vec3 al=mix(vec3(.035,.04,.045),lin(vec3(.93,.62,.22)),near);
+    float nv=max(dot(n,-rd),0.),fr=.05+.95*pow(1.-nv,5.);
+    vec3 hv=normalize(K-rd);
+    c=al*(vec3(.30,.33,.38)+Kc*max(dot(n,K),0.)*.8)+Kc*pow(max(dot(n,hv),0.),70.)*(.35+fr)*.6+vec3(.5,.6,.7)*fr*.12;
+    c+=lin(vec3(.93,.62,.22))*near*.25;
+    tHit=tpHit;
+  }
+  float dEso=1e3;for(int i=0;i<13;i++)dEso=min(dEso,rayseg(ro,rd,uEso[i],uEso[i+1]));
+  float eso=exp(-pow((dEso-.95)/.18,2.))*.13+(dEso<.95?.04:0.);
+  c=mix(c,lin(vec3(.80,.70,.62)),eso);
+  float den=dot(rd,uN);
+  if(abs(den)>1e-4){float tf=dot(uO-ro,uN)/den;
+    if(tf>0.){vec3 hp=ro+rd*tf-uO;float ax=dot(hp,uB),lt=dot(hp,uR);float rr=length(vec2(ax,lt)),aa=atan(lt,ax);
+      float front=tf<=tHit+.12?1.:0.;
+      if(rr<uDepth&&abs(aa)<uHalf){
+        vec2 sp=uApex+vec2(lt,ax)*uScale;vec2 uvs=vec2(sp.x/uSize.x,1.-sp.y/uSize.y);
+        vec3 im=lin(texture(tScan,uvs).rgb)*.92;
+        im+=lin(vec3(.05,.10,.13))*.6;                   // faint glass tint so dark blood pools still read as a plane
+        c=mix(c,im,front>.5?.88:.12);
+      }
+      // sector outline with a soft glow (signed distance to the fan, cm)
+      float sd=max(rr-uDepth,(abs(aa)-uHalf)*rr);
+      if(ax>-.5){
+        vec3 gc=lin(vec3(.96,.70,.30));
+        float k=front>.5?1.:.35;
+        c+=gc*(exp(-pow(sd/.045,2.))*.9+exp(-abs(sd)/.35)*.10)*k;}
+    }}
+  o=vec4(sqrt(film(c*1.05)),1.);
+}`;
+
+/* ===== WebGL plumbing ===== */
+let gl,progs={},VAO;
+function compile(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s;}
+function program(fs){const p=gl.createProgram();const a=compile(gl.VERTEX_SHADER,VS),b=compile(gl.FRAGMENT_SHADER,fs);
+  gl.attachShader(p,a);gl.attachShader(p,b);gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)){
+    throw new Error(gl.getShaderInfoLog(b)+'\n'+gl.getProgramInfoLog(p));}
+  const u={};const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+  for(let i=0;i<n;i++){const inf=gl.getActiveUniform(p,i);const nm=inf.name.replace(/\[0\]$/,'');u[nm]=gl.getUniformLocation(p,inf.name);}
+  return {p,u};}
+function tex2D(w,h,filter){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;}
+function fbo(t){const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return f;}
+function bindTex(unit,t,target){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(target||gl.TEXTURE_2D,t);}
+
+/* ===== Simulation state ===== */
+const S0={probe:{d:31,rot:-8,ap:-12,lr:0,om:12},depth:14,gain:.55,cut:true,labels:true,anat:false,color:false,frozen:false,
+  phase:.8,hr:70,mode:'explore',scen:'normal',roi:[0,.42,2,11.5],cam:{az:62,el:22,dist:41}};
+const st=JSON.parse(JSON.stringify(S0));
+const SCEN={
+ normal:{n:'正常',FS:.36,Vol:1,RW:[0,0,0],Eff:0,MR:0,hr:70,d:'正常心室大小與收縮。'},
+ hypo:{n:'低血容',FS:.46,Vol:.76,RW:[0,0,0],Eff:0,MR:0,hr:105,d:'TG Mid SAX 看 LV 腔室變小、收縮末期乳頭肌互碰。'},
+ chf:{n:'LV 收縮功能低下',FS:.12,Vol:1.22,RW:[0,0,0],Eff:0,MR:.5,hr:90,d:'LV 擴大、全面性收縮差，合併功能性 MR。'},
+ lad:{n:'LAD 區域壁異常',FS:.36,Vol:1.02,RW:[.9,0,0],Eff:0,MR:0,hr:80,d:'前壁、前中隔與心尖收縮差。'},
+ rca:{n:'RCA 區域壁異常',FS:.36,Vol:1.02,RW:[0,0,.9],Eff:0,MR:0,hr:62,d:'下壁、下中隔收縮差。'},
+ lcx:{n:'LCx 區域壁異常',FS:.36,Vol:1.02,RW:[0,.9,0],Eff:0,MR:0,hr:80,d:'前側壁、下側壁收縮差。'},
+ eff:{n:'心包積液',FS:.40,Vol:.92,RW:[0,0,0],Eff:.9,MR:0,hr:105,d:'心臟周圍無回音液體，TG 切面最明顯。'},
+ mr:{n:'重度二尖瓣逆流',FS:.42,Vol:1.08,RW:[0,0,0],Eff:0,MR:1,hr:80,d:'開 Color Doppler，看 ME 4C、LAX 收縮期 LA 內的 jet。'},
+};
+let cycle={E:0,MV:0,TV:0,AV:0,PV:0};
+function pulse(x,c,w){const d=(x-c)/w;return Math.exp(-d*d);}
+const ssJ=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+function cardiac(c){
+  const E=ssJ(.03,.30,c)*(1-ssJ(.34,.62,c));
+  const MV=Math.max(pulse(c,.56,.085),.34*ssJ(.5,.62,c)*(1-ssJ(.8,.84,c)),.72*pulse(c,.90,.05));
+  const AV=ssJ(.05,.09,c)*(1-ssJ(.31,.36,c));
+  const TV=Math.max(pulse(c,.54,.09),.3*ssJ(.5,.6,c)*(1-ssJ(.8,.84,c)),.6*pulse(c,.89,.05));
+  const PV=ssJ(.06,.10,c)*(1-ssJ(.33,.38,c));
+  return {E,MV:Math.min(1,MV),TV:Math.min(1,TV),AV,PV};
+}
+const resT={};
+let scanW=0,scanH=0;
+function imgGeom(){
+  const r=$('paneUS').getBoundingClientRect();const dpr=Math.min(window.devicePixelRatio||1,1.5);
+  const W=Math.max(32,Math.round(r.width*dpr)),H=Math.max(32,Math.round(r.height*dpr));
+  const narrow=r.width<640,top=14*dpr,bot=(narrow?104:46)*dpr;
+  const sc=Math.min((H-top-bot)/st.depth,(W-68*dpr)/(2*st.depth*Math.sin(SECTOR_HALF)));
+  return {W,H,dpr,apex:[W/2,top],scale:sc};
+}
+function initGL(){
+  const c=$('gl');gl=c.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:TEST,powerPreference:'high-performance'});
+  if(!gl)throw new Error('NOWEBGL2');
+  VAO=gl.createVertexArray();gl.bindVertexArray(VAO);
+  progs.beam=program(FS_BEAM());progs.rf=program(FS_RF);progs.scan=program(FS_SCAN);progs.blit=program(FS_BLIT);
+  progs.bake=program(FS_BAKE());progs.v3d=program(FS_3D);
+  resT.beam=tex2D(NB,NS,gl.NEAREST);resT.beamF=fbo(resT.beam);
+  resT.rf=tex2D(NB,NS,gl.LINEAR);resT.rfF=fbo(resT.rf);
+  bake();
+}
+function setAnatomyUniforms(P,cy){const s=SCEN[st.scen];const u=P.u;
+  gl.uniform1f(u.uE,cy.E);gl.uniform1f(u.uMVo,cy.MV);gl.uniform1f(u.uTVo,cy.TV);gl.uniform1f(u.uAVo,cy.AV);gl.uniform1f(u.uPVo,cy.PV);
+  gl.uniform1f(u.uFS,s.FS);gl.uniform1f(u.uVol,s.Vol);gl.uniform1f(u.uEff,s.Eff);gl.uniform1f(u.uMR,s.MR);gl.uniform3fv(u.uRW,s.RW);}
+function bake(){
+  /* Bake the heart into two 3D textures (end-diastole, end-systole) so the 3D view stays cheap. */
+  const make=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,t);
+    gl.texStorage3D(gl.TEXTURE_3D,1,gl.RGBA8,VOL,VOL,VOL);
+    for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_3D,k,v);return t;};
+  resT.volA=resT.volA||make();resT.volB=resT.volB||make();
+  const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  const P=progs.bake;gl.useProgram(P.p);gl.viewport(0,0,VOL,VOL);gl.disable(gl.BLEND);
+  gl.uniform3fv(P.u.uBoxMin,BOX_MIN);gl.uniform3fv(P.u.uBoxSize,BOX_SIZE);gl.uniform1i(P.u.uTaps,7);
+  [[resT.volA,{E:0,MV:0,TV:0,AV:0,PV:0}],[resT.volB,{E:1,MV:0,TV:0,AV:1,PV:1}]].forEach(([t,cy])=>{
+    setAnatomyUniforms(P,cy);
+    for(let i=0;i<VOL;i++){gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,t,0,i);
+      gl.uniform1f(P.u.uZ,(i+.5)/VOL);gl.drawArrays(gl.TRIANGLES,0,3);}
+  });
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(f);
+}
+const PAL=(()=>{const p=new Float32Array(48*3);const set=(k,c)=>{const i=LBL[k]*3;p[i]=c[0];p[i+1]=c[1];p[i+2]=c[2];};
+  const red=[.78,.13,.13],blu=[.16,.3,.75];
+  ['LV','LA','LAA','LVOT','RUPV','RLPV','LUPV','LLPV'].forEach(k=>set(k,red));set('AO',[.9,.25,.16]);set('ARCH',[.9,.25,.16]);set('DAO',[.9,.25,.16]);
+  ['RV','RA','RVOT','SVC','IVC','CS'].forEach(k=>set(k,blu));['MPA','RPA','LPA'].forEach(k=>set(k,[.25,.45,.85]));
+  ['AML','PML','TV','RCC','LCC','NCC','PUV','FIB'].forEach(k=>set(k,[.98,.92,.7]));
+  set('W_ANT',[.84,.58,.3]);set('W_AL',[.72,.5,.34]);set('W_IL',[.84,.58,.3]);set('W_INF',[.72,.5,.34]);set('W_IS',[.84,.58,.3]);set('W_AS',[.72,.5,.34]);
+  set('RVW',[.76,.54,.42]);set('ALPM',[.92,.68,.4]);set('PMPM',[.92,.68,.4]);set('CHORD',[.95,.85,.6]);
+  set('AW',[.8,.7,.6]);set('VW',[.85,.78,.7]);set('PERI',[.9,.9,.8]);set('EFF',[.15,.5,.5]);set('LIVER',[.45,.3,.22]);set('AIR',[.02,.02,.02]);set('FAT',[.4,.36,.2]);set('BG',[.1,.1,.1]);
+  return p;})();
+
+function renderUS(P,cy,now){
+  gl.disable(gl.SCISSOR_TEST);gl.disable(gl.BLEND);
+  let g=progs.beam;gl.useProgram(g.p);gl.bindFramebuffer(gl.FRAMEBUFFER,resT.beamF);gl.viewport(0,0,NB,NS);
+  gl.uniform3fv(g.u.uO,P.origin);gl.uniform3fv(g.u.uB,P.beam);gl.uniform3fv(g.u.uR,P.right);
+  gl.uniform1f(g.u.uDepth,st.depth);gl.uniform1f(g.u.uHalf,SECTOR_HALF);gl.uniform1f(g.u.uFlowOn,st.color?1:0);
+  setAnatomyUniforms(g,cy);gl.drawArrays(gl.TRIANGLES,0,3);
+  g=progs.rf;gl.useProgram(g.p);gl.bindFramebuffer(gl.FRAMEBUFFER,resT.rfF);gl.viewport(0,0,NB,NS);
+  bindTex(0,resT.beam);gl.uniform1i(g.u.tBeam,0);gl.uniform2f(g.u.uRes,NB,NS);gl.uniform1f(g.u.uGain,st.gain);gl.uniform1f(g.u.uFrame,(now*.0137)%17);gl.uniform1f(g.u.uDepth,st.depth);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  const G=imgGeom();
+  if(G.W!==scanW||G.H!==scanH){scanW=G.W;scanH=G.H;
+    if(resT.scan){gl.deleteTexture(resT.scan);gl.deleteFramebuffer(resT.scanF);}
+    resT.scan=tex2D(scanW,scanH,gl.LINEAR);resT.scanF=fbo(resT.scan);}
+  g=progs.scan;gl.useProgram(g.p);gl.bindFramebuffer(gl.FRAMEBUFFER,resT.scanF);gl.viewport(0,0,scanW,scanH);
+  bindTex(0,resT.rf);gl.uniform1i(g.u.tRF,0);bindTex(1,resT.beam);gl.uniform1i(g.u.tBeam,1);
+  gl.uniform2f(g.u.uSize,scanW,scanH);gl.uniform2f(g.u.uApex,G.apex[0],G.apex[1]);gl.uniform1f(g.u.uScale,G.scale);gl.uniform1f(g.u.uHalf,SECTOR_HALF);gl.uniform1f(g.u.uDepth,st.depth);
+  gl.uniform1f(g.u.uAnat,st.anat?1:0);gl.uniform1f(g.u.uColor,st.color?1:0);gl.uniform4fv(g.u.uROI,st.roi);gl.uniform3fv(g.u.uPal,PAL);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  return G;
+}
+function paneRect(el){const c=$('gl').getBoundingClientRect(),r=el.getBoundingClientRect(),k=$('gl').width/c.width;
+  return {x:Math.round((r.left-c.left)*k),y:Math.round((c.bottom-r.bottom)*k),w:Math.round(r.width*k),h:Math.round(r.height*k)};}
+function camBasis(){const c=st.cam,az=c.az*DEG,el=c.el*DEG;const tgt=[-.3,.5,-1.2];
+  const dir=[Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)];
+  const pos=add(tgt,mul(dir,c.dist));const fwd=norm(mul(dir,-1));const rgt=norm(cross(fwd,[0,1,0]));const up=cross(rgt,fwd);return {pos,fwd,rgt,up};}
+function render3D(P,cy,G){
+  const r=paneRect($('pane3d'));const g=progs.v3d;gl.useProgram(g.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(r.x,r.y,r.w,r.h);gl.enable(gl.SCISSOR_TEST);gl.scissor(r.x,r.y,r.w,r.h);
+  bindTex(0,resT.volA,gl.TEXTURE_3D);gl.uniform1i(g.u.tA,0);bindTex(1,resT.volB,gl.TEXTURE_3D);gl.uniform1i(g.u.tB,1);bindTex(2,resT.scan);gl.uniform1i(g.u.tScan,2);
+  const C=camBasis();gl.uniform3fv(g.u.uCam,C.pos);gl.uniform3fv(g.u.uFwd,C.fwd);gl.uniform3fv(g.u.uRgt,C.rgt);gl.uniform3fv(g.u.uUp,C.up);
+  gl.uniform1f(g.u.uAspect,r.w/r.h);gl.uniform3fv(g.u.uBoxMin,BOX_MIN);gl.uniform3fv(g.u.uBoxSize,BOX_SIZE);
+  gl.uniform1f(g.u.uMix,cy.E);gl.uniform1f(g.u.uCut,st.cut?1:0);gl.uniform1f(g.u.uHalf,SECTOR_HALF);gl.uniform1f(g.u.uDepth,st.depth);gl.uniform1f(g.u.uScale,G.scale);
+  gl.uniform2f(g.u.uSize,scanW,scanH);gl.uniform2f(g.u.uApex,G.apex[0],G.apex[1]);
+  gl.uniform3fv(g.u.uO,P.origin);gl.uniform3fv(g.u.uB,P.beam);gl.uniform3fv(g.u.uR,P.right);gl.uniform3fv(g.u.uN,P.normal);
+  const pts=probePoints(st.probe,9),arr=new Float32Array(40);
+  pts.slice(0,10).forEach((q,i)=>{arr.set([q[0],q[1],q[2],.55],i*4);});gl.uniform4fv(g.u.uProbe,arr);
+  const eso=new Float32Array(42);for(let i=0;i<14;i++){const q=esoPt(16+i*2.8);eso.set(q,i*3);}gl.uniform3fv(g.u.uEso,eso);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  const u=paneRect($('paneUS'));g2blit(u);
+}
+function g2blit(u){const g=progs.blit;gl.useProgram(g.p);gl.viewport(u.x,u.y,u.w,u.h);gl.scissor(u.x,u.y,u.w,u.h);
+  bindTex(0,resT.scan);gl.uniform1i(g.u.t,0);gl.drawArrays(gl.TRIANGLES,0,3);gl.disable(gl.SCISSOR_TEST);}
+
+/* ===== Region labels: read the label channel back and name each connected region. ===== */
+const GX=96,GY=120;let labelBuf=null,blobs=[];
+function computeBlobs(){
+  labelBuf=labelBuf||new Uint8Array(NB*NS*4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,resT.beamF);gl.readPixels(0,0,NB,NS,gl.RGBA,gl.UNSIGNED_BYTE,labelBuf);
+  const grid=new Uint8Array(GX*GY);
+  /* Leaflets are thinner than a grid cell, so any valve pixel in a cell claims that cell. */
+  for(let y=0;y<NS;y++)for(let x=0;x<NB;x++){const id=labelBuf[(y*NB+x)*4+1];
+    const c=Math.floor(y/NS*GY)*GX+Math.floor(x/NB*GX);const v=id>=19&&id<=25;
+    if(v||!(grid[c]>=19&&grid[c]<=25))grid[c]=id;}
+  const seen=new Uint8Array(GX*GY),out=[];
+  for(let idx=0;idx<grid.length;idx++){const id=grid[idx];if(seen[idx]||!LABEL_NAMES[id])continue;
+    const st2=[idx];seen[idx]=1;let sx=0,sy=0,area=0;const cells=[];
+    while(st2.length){const c=st2.pop();const i=c%GX,j=(c/GX)|0;
+      const a=((i+.5)/GX-.5)*2*SECTOR_HALF,r=(j+.5)/GY*st.depth;const w=r+.3;
+      const x=r*Math.sin(a),y=r*Math.cos(a);sx+=x*w;sy+=y*w;area+=w;cells.push([x,y,c]);
+      for(const[di,dj]of[[1,0],[-1,0],[0,1],[0,-1]]){const ni=i+di,nj=j+dj;if(ni<0||nj<0||ni>=GX||nj>=GY)continue;
+        const nc=nj*GX+ni;if(!seen[nc]&&grid[nc]===id){seen[nc]=1;st2.push(nc);}}}
+    const cm2=area*(2*SECTOR_HALF/GX)*(st.depth/GY);
+    if(cm2<(id>=19&&id<=25?.03:.12))continue;
+    const cx=sx/area,cy=sy/area;let best=null,bd=1e9;
+    for(const c of cells){const d=(c[0]-cx)**2+(c[1]-cy)**2;if(d<bd){bd=d;best=c;}}
+    out.push({id,name:LABEL_NAMES[id],x:best[0],y:best[1],area:cm2});}
+  blobs=out;return out;
+}
+function drawUSOverlay(G,cy){
+  const c=$('ovUS');if(c.width!==G.W||c.height!==G.H){c.width=G.W;c.height=G.H;}
+  const x=c.getContext('2d');x.clearRect(0,0,G.W,G.H);const d=G.dpr;
+  const pt=(lat,ax)=>[G.apex[0]+lat*G.scale,G.apex[1]+ax*G.scale];
+  const MONO='"IBM Plex Mono",ui-monospace,monospace',SANS='"IBM Plex Sans","Noto Sans TC",sans-serif';
+  const rr=(X,Y,w,h,r)=>{x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+w,Y,X+w,Y+h,r);x.arcTo(X+w,Y+h,X,Y+h,r);x.arcTo(X,Y+h,X,Y,r);x.arcTo(X,Y,X+w,Y,r);x.closePath();};
+  const hidden=st.mode==='train'&&train.active;
+  // Depth scale: a rule just outside the fan, minor tick every cm, labelled every 2 cm (or every cm when shallow)
+  const stepCm=st.depth>12?2:1,X0=G.apex[0]+st.depth*G.scale*Math.sin(SECTOR_HALF)+14*d;
+  x.strokeStyle='#5d6b75';x.lineWidth=1*d;x.beginPath();x.moveTo(X0,G.apex[1]);x.lineTo(X0,pt(0,st.depth)[1]);x.stroke();
+  x.font=`${10.5*d}px ${MONO}`;x.textAlign='left';x.textBaseline='middle';
+  for(let r=1;r<=st.depth+1e-6;r++){const Y=pt(0,r)[1],major=r%stepCm===0;
+    x.strokeStyle=major?'#a9b6be':'#5d6b75';x.beginPath();x.moveTo(X0,Y);x.lineTo(X0+(major?7:4)*d,Y);x.stroke();
+    if(major){x.fillStyle='#a9b6be';x.fillText(r,X0+10*d,Y);}}
+  x.fillStyle='#6f7d87';x.textAlign='center';x.fillText('cm',X0+4*d,pt(0,st.depth)[1]+16*d);x.textAlign='left';
+  // Header block: view, then the machine readout
+  x.textBaseline='alphabetic';x.fillStyle='#f1ede4';x.font=`600 ${14*d}px ${SANS}`;
+  const nm=hidden?'—':(closest.score>70?closest.view.n:'—');
+  x.fillText(nm,14*d,24*d);
+  x.fillStyle='#8d9ba5';x.font=`${10.5*d}px ${MONO}`;
+  x.fillText(`TEE  D ${st.depth.toFixed(1)} cm  G ${Math.round(st.gain*100)}%`,14*d,41*d);
+  x.fillText(`${st.color?'2D / CF':'2D'}  HR ${SCEN[st.scen].hr}`,14*d,55*d);
+  if(st.frozen){x.font=`500 ${10.5*d}px ${MONO}`;const w=x.measureText('FREEZE').width+12*d;
+    rr(14*d,63*d,w,17*d,4*d);x.fillStyle='#e8a33d';x.fill();x.fillStyle='#1a1205';x.fillText('FREEZE',20*d,75.5*d);}
+  // Omniplane indicator (left column, clear of the depth scale): the 0–180° semicircle with the current angle
+  const R=20*d,ix=16*d+R,iy=(st.frozen?100:90)*d+R,a=st.probe.om*DEG;
+  x.lineWidth=1*d;x.strokeStyle='#33414b';x.beginPath();x.arc(ix,iy,R,0,7);x.stroke();
+  x.lineWidth=2.5*d;x.strokeStyle='#6fc6d6';x.beginPath();x.arc(ix,iy,R,0,Math.PI);x.stroke();
+  x.lineWidth=1*d;x.strokeStyle='#6f7d87';
+  for(const t of [0,90,180]){const q=t*DEG;x.beginPath();x.moveTo(ix+R*Math.cos(q)*.72,iy+R*Math.sin(q)*.72);x.lineTo(ix+R*Math.cos(q)*.9,iy+R*Math.sin(q)*.9);x.stroke();}
+  x.strokeStyle='#e8a33d';x.lineWidth=2*d;x.beginPath();x.moveTo(ix-R*Math.cos(a),iy-R*Math.sin(a));x.lineTo(ix+R*Math.cos(a),iy+R*Math.sin(a));x.stroke();
+  x.fillStyle='#e8a33d';x.beginPath();x.arc(ix+R*Math.cos(a),iy+R*Math.sin(a),3*d,0,7);x.fill();
+  x.fillStyle='#f1ede4';x.textAlign='left';x.textBaseline='middle';x.font=`500 ${13*d}px ${MONO}`;x.fillText(`${Math.round(st.probe.om)}°`,ix+R+8*d,iy);
+  x.textBaseline='alphabetic';x.lineWidth=1*d;
+  // Gray bar, and the velocity colour bar when Color Doppler is on
+  const by=iy+R+22*d,bh=Math.min(130*d,G.H*.22),bw=7*d,bx=16*d;
+  const gr=x.createLinearGradient(0,by+bh,0,by);gr.addColorStop(0,'#000');gr.addColorStop(1,'#f4efe4');
+  x.fillStyle=gr;x.fillRect(bx,by,bw,bh);x.strokeStyle='#3a4751';x.strokeRect(bx-.5*d,by-.5*d,bw+d,bh+d);
+  if(st.color){const cx2=bx+bw+6*d,cg=x.createLinearGradient(0,by,0,by+bh);
+    cg.addColorStop(0,'#ffe64d');cg.addColorStop(.22,'#ff2a0d');cg.addColorStop(.48,'#730000');cg.addColorStop(.5,'#000');
+    cg.addColorStop(.52,'#000d80');cg.addColorStop(.78,'#0d4dff');cg.addColorStop(1,'#66f2ff');
+    x.fillStyle=cg;x.fillRect(cx2,by,bw,bh);x.strokeRect(cx2-.5*d,by-.5*d,bw+d,bh+d);
+    x.fillStyle='#a9b6be';x.font=`${10*d}px ${MONO}`;x.fillText('+',cx2+bw+4*d,by+8*d);x.fillText('−',cx2+bw+4*d,by+bh);}
+  if(st.labels&&!hidden){
+    x.textBaseline='middle';x.textAlign='center';x.font=`500 ${11.5*d}px ${SANS}`;
+    for(const b of blobs){if(b.area<(b.id>=26&&b.id<=31?1.0:b.id>=19&&b.id<=25?.03:.25))continue;
+      const[px,py]=pt(b.x,b.y);const w=x.measureText(b.name).width,wall=b.id>=26&&b.id<=31;
+      rr(px-w/2-5*d,py-8.5*d,w+10*d,17*d,8.5*d);x.fillStyle='rgba(9,13,16,.72)';x.fill();
+      x.strokeStyle=wall?'rgba(232,163,61,.45)':'rgba(255,244,214,.22)';x.stroke();
+      x.fillStyle=wall?'#efc58b':'#fff6dd';x.fillText(b.name,px,py+.5*d);}
+    x.textBaseline='alphabetic';
+  }
+  // ECG with the cardiac-phase cursor
+  const ey=G.H-(G.W/G.dpr<640?60:24)*d,ew=Math.min(G.W-24*d,520*d),ex=(G.W-ew)/2;
+  x.save();x.strokeStyle='#5fd08f';x.lineWidth=1.4*d;x.shadowColor='rgba(95,208,143,.55)';x.shadowBlur=6*d;x.lineJoin='round';x.beginPath();
+  for(let i=0;i<=240;i++){const t=i/240;const v=ecg(t);const px=ex+t*ew,py=ey-v*15*d;i?x.lineTo(px,py):x.moveTo(px,py);}x.stroke();x.restore();
+  const mx=ex+st.phase*ew;x.strokeStyle='rgba(241,237,228,.85)';x.lineWidth=1.2*d;x.beginPath();x.moveTo(mx,ey-20*d);x.lineTo(mx,ey+8*d);x.stroke();
+  x.fillStyle='#f1ede4';x.beginPath();x.arc(mx,ey-20*d,2.5*d,0,7);x.fill();
+  x.textAlign='left';x.fillStyle='#5f8f74';x.font=`${10*d}px ${MONO}`;x.fillText('II',ex-14*d,ey+3*d);
+}
+function ecg(c){const t=(c+.08)%1;
+  return .16*pulse(t,.02,.022)*0-.0+.15*pulse(t,.0,.018)+1.0*pulse(t,.082,.009)-.2*pulse(t,.06,.009)-.28*pulse(t,.105,.011)+.3*pulse(t,.33,.05)+.15*pulse(t,.97,.02);}
+function draw3DOverlay(){
+  const r=$('pane3d').getBoundingClientRect();const c=$('ov3d'),d=Math.min(window.devicePixelRatio||1,1.5);
+  const W=Math.round(r.width*d),H=Math.round(r.height*d);if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
+  const x=c.getContext('2d');x.clearRect(0,0,W,H);
+  const C=camBasis(),aspect=W/H;
+  const proj=p=>{const q=sub(p,C.pos),z=dot(q,C.fwd);return [(dot(q,C.rgt)/z/(aspect*.42)*.5+.5)*W,(.5-dot(q,C.up)/z/.42*.5)*H];};
+  const cx=46*d,cy=46*d,R=26*d;x.font=`500 ${11*d}px "IBM Plex Mono",monospace`;x.textAlign='center';x.textBaseline='middle';
+  for(const[v,t,col]of[[[1,0,0],'L','#e8a33d'],[[-1,0,0],'R','#e8a33d'],[[0,1,0],'S','#6fc6d6'],[[0,-1,0],'I','#6fc6d6'],[[0,0,1],'A','#e7e3da'],[[0,0,-1],'P','#e7e3da']]){
+    const px=cx+dot(v,C.rgt)*R,py=cy-dot(v,C.up)*R;
+    x.strokeStyle=col;x.globalAlpha=.5;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+dot(v,C.rgt)*R*.75,cy-dot(v,C.up)*R*.75);x.stroke();x.globalAlpha=1;
+    x.fillStyle=col;x.fillText(t,px,py);}
+  x.textBaseline='alphabetic';
+}
+/* ===== Interaction ===== */
+const closest={view:VIEWS[1],score:0};
+const train={active:false,target:null,hold:0,done:0,tries:0,revealed:false};
+function viewsWithPresets(){return VIEWS.filter(v=>PRESETS[v.k]);}
+function updateClosest(){let b=null,bs=-1;for(const v of viewsWithPresets()){const s=planeScore(st.probe,PRESETS[v.k]);if(s>bs){bs=s;b=v;}}
+  if(b){closest.view=b;closest.score=bs;}}
+const CTL=[['d','o_d',v=>`${(+v).toFixed(1)} cm`],['rot','o_rot',v=>`${v>0?'右 ':v<0?'左 ':''}${Math.abs(v).toFixed(0)}°`],['ap','o_ap',v=>`${v>0?'Ante ':v<0?'Retro ':''}${Math.abs(v).toFixed(0)}°`],['lr','o_lr',v=>`${v>0?'右 ':v<0?'左 ':''}${Math.abs(v).toFixed(0)}°`],['om','o_om',v=>`${(+v).toFixed(0)}°`]];
+const fillRange=el=>el.style.setProperty('--p',`${(el.value-el.min)/(el.max-el.min)*100}%`);
+function syncControls(){for(const[k,o,fmt]of CTL){const el=$('c_'+k);el.value=st.probe[k];fillRange(el);const t=fmt(st.probe[k]);$(o).textContent=t;const q=$('p_'+k);if(q)q.textContent=t;}}
+let tween=null;
+function goTo(pr,ms=700){tween={from:{...st.probe},to:{...pr},t0:performance.now(),ms};}
+function setCam(az,el){st.cam.az=az;st.cam.el=el;}
+function buildUI(){
+  const sel=$('scenario');for(const[k,s]of Object.entries(SCEN)){const o=document.createElement('option');o.value=k;o.textContent=s.n;sel.appendChild(o);}
+  sel.onchange=()=>{st.scen=sel.value;bake();refreshStatus();};
+  const box=$('views');const groups={ME:'食道中段 Mid-esophageal',TG:'經胃 Transgastric',Ao:'主動脈 Aortic'};
+  for(const g of Object.keys(groups)){const h=document.createElement('h2');h.textContent=groups[g];box.appendChild(h);
+    for(const v of VIEWS.filter(x=>x.g===g)){const b=document.createElement('button');b.className='view';b.id='v_'+v.k;
+      b.innerHTML=`<span class="n">${v.id}</span><span>${v.n}</span><span class="ang">${v.ang}</span>`;b.title=v.zh;
+      b.onclick=()=>{if(st.mode==='train')return;const p=PRESETS[v.k];if(p)goTo(p);setSheet(false);};box.appendChild(b);}}
+  for(const[k]of CTL){const el=$('c_'+k);el.oninput=()=>{tween=null;st.probe[k]=+el.value;syncControls();};}
+  $('c_depth').oninput=e=>{st.depth=+e.target.value;fillRange(e.target);};$('c_gain').oninput=e=>{st.gain=+e.target.value;fillRange(e.target);};
+  fillRange($('c_depth'));fillRange($('c_gain'));
+  const tog=(id,key,after)=>{$(id).onclick=()=>{st[key]=!st[key];$(id).setAttribute('aria-pressed',st[key]);after&&after();};};
+  tog('cut','cut');tog('labels','labels');tog('anat','anat');tog('color','color');tog('freeze','frozen');
+  for(const b of document.querySelectorAll('[data-cam]'))b.onclick=()=>{const m={left:[90,10],front:[0,5],back:[180,8],top:[20,80]}[b.dataset.cam];setCam(m[0],m[1]);};
+  const p=$('pane3d'),pts=new Map();let pinch=0;
+  const spread=()=>{const[a,b]=[...pts.values()];return Math.hypot(a[0]-b[0],a[1]-b[1]);};
+  p.addEventListener('pointerdown',e=>{if(e.target.closest('.chip'))return;pts.set(e.pointerId,[e.clientX,e.clientY]);p.setPointerCapture(e.pointerId);if(pts.size===2)pinch=spread();});
+  p.addEventListener('pointermove',e=>{const prev=pts.get(e.pointerId);if(!prev)return;pts.set(e.pointerId,[e.clientX,e.clientY]);
+    if(pts.size>=2){const s=spread();if(pinch&&s>0)st.cam.dist=Math.max(22,Math.min(70,st.cam.dist*pinch/s));pinch=s;return;}
+    st.cam.az-=(e.clientX-prev[0])*.5;st.cam.el=Math.max(-85,Math.min(85,st.cam.el+(e.clientY-prev[1])*.4));});
+  const lift=e=>{pts.delete(e.pointerId);pinch=pts.size===2?spread():0;};
+  p.addEventListener('pointerup',lift);p.addEventListener('pointercancel',lift);
+  p.addEventListener('wheel',e=>{e.preventDefault();st.cam.dist=Math.max(22,Math.min(70,st.cam.dist*(1+e.deltaY*.001)));},{passive:false});
+  $('paneUS').addEventListener('click',e=>{if(!st.color||e.target.closest('.chip'))return;
+    const r=e.currentTarget.getBoundingClientRect(),G=imgGeom();const px=(e.clientX-r.left)*G.dpr-G.apex[0],py=(e.clientY-r.top)*G.dpr-G.apex[1];
+    const R=Math.hypot(px,py)/G.scale,a=Math.atan2(px,py);if(R>st.depth||Math.abs(a)>SECTOR_HALF)return;
+    st.roi=[a,.42,Math.max(.5,R-4.5),Math.min(st.depth,R+4.5)];});
+  const held=new Set();
+  addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;const k=e.key.toLowerCase();
+    if(['w','a','s','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){held.add(k);e.preventDefault();tween=null;}
+    if(k===' '){e.preventDefault();$('freeze').click();}});
+  addEventListener('keyup',e=>held.delete(e.key.toLowerCase()));
+  addEventListener('blur',()=>held.clear());
+  window.__held=held;
+  $('modeExplore').onclick=()=>setMode('explore');$('modeTrain').onclick=()=>setMode('train');
+  $('trainNext').onclick=nextQuestion;$('trainReveal').onclick=()=>{if(train.target){train.revealed=true;goTo(PRESETS[train.target.k],1000);}};
+  buildTouch();
+}
+/* Touch pad. Hold buttons feed the same held-key set as the keyboard (with a gentle ramp so a tap is a fine step);
+   the joystick sets flexion rates proportional to how far the knob is pushed. */
+const padT=new Map(),analog={x:0,y:0};
+function setSheet(open){$('app').classList.toggle('views-open',open);$('viewsBtn').setAttribute('aria-expanded',open);}
+function setCtlMode(sl){$('app').classList.toggle('sliders',sl);try{localStorage.setItem('tee.ctl',sl?'sliders':'pad');}catch(e){}}
+function buildTouch(){
+  const held=window.__held;
+  for(const b of document.querySelectorAll('.hold')){const k=b.dataset.key;
+    const up=()=>{held.delete(k);padT.delete(k);b.classList.remove('on');};
+    b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);held.add(k);padT.set(k,performance.now());tween=null;b.classList.add('on');navigator.vibrate?.(5);});
+    b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('lostpointercapture',up);}
+  $('pad').addEventListener('contextmenu',e=>e.preventDefault());
+  const j=$('joy');let jid=null,lastTap=0;
+  const move=e=>{const r=j.getBoundingClientRect(),R=(r.width-48)/2;let dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);
+    const m=Math.hypot(dx,dy);if(m>R){dx*=R/m;dy*=R/m;}
+    j.style.setProperty('--jx',dx+'px');j.style.setProperty('--jy',dy+'px');
+    const f=v=>{const a=Math.abs(v)<.12?0:(Math.abs(v)-.12)/.88;return Math.sign(v)*a**1.6;};
+    analog.x=f(dx/R);analog.y=f(-dy/R);if(analog.x||analog.y)tween=null;};
+  j.addEventListener('pointerdown',e=>{if(jid!==null)return;jid=e.pointerId;j.setPointerCapture(jid);j.classList.add('on');
+    const now=performance.now();if(now-lastTap<300){goTo({...st.probe,ap:0,lr:0},350);lastTap=0;}else lastTap=now;move(e);});
+  j.addEventListener('pointermove',e=>{if(e.pointerId===jid)move(e);});
+  const rel=e=>{if(e.pointerId!==jid)return;jid=null;analog.x=analog.y=0;j.classList.remove('on');j.style.setProperty('--jx','0px');j.style.setProperty('--jy','0px');};
+  j.addEventListener('pointerup',rel);j.addEventListener('pointercancel',rel);
+  $('padReset').onclick=()=>goTo({d:31,rot:0,ap:0,lr:0,om:0},600);
+  $('toSliders').onclick=()=>setCtlMode(true);$('toPad').onclick=()=>setCtlMode(false);
+  let saved=null;try{saved=localStorage.getItem('tee.ctl');}catch(e){}if(saved==='sliders')setCtlMode(true);
+  $('viewsBtn').onclick=()=>setSheet(!$('app').classList.contains('views-open'));$('sheetBack').onclick=()=>setSheet(false);
+  addEventListener('keydown',e=>{if(e.key==='Escape')setSheet(false);});
+}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function applyHeld(dt){const h=window.__held,joy=analog.x||analog.y;if((!h||!h.size)&&!joy)return;const p=st.probe,now=performance.now();
+  if(joy){p.ap=clamp(p.ap+40*analog.y*dt,-60,110);p.lr=clamp(p.lr+34*analog.x*dt,-60,60);}
+  const m=k=>padT.has(k)?clamp(.3+(now-padT.get(k))/900,.3,1.3):1;
+  const r=(k,rate,key,lo,hi,sg=1)=>{if(h.has(k))p[key]=clamp(p[key]+sg*rate*m(k)*dt,lo,hi);};
+  r('w',3,'d',16,54);r('s',3,'d',16,54,-1);r('d',40,'rot',-180,180);r('a',40,'rot',-180,180,-1);
+  r('arrowup',35,'ap',-60,110);r('arrowdown',35,'ap',-60,110,-1);r('arrowright',30,'lr',-60,60);r('arrowleft',30,'lr',-60,60,-1);
+  r('e',45,'om',0,180);r('q',45,'om',0,180,-1);syncControls();}
+function setMode(m){st.mode=m;$('modeExplore').setAttribute('aria-pressed',m==='explore');$('modeTrain').setAttribute('aria-pressed',m==='train');
+  $('trainBtns').hidden=m!=='train';$('views').style.opacity=m==='train'?.35:1;
+  if(m==='train'){train.done=0;train.tries=0;nextQuestion();}else{train.active=false;}refreshStatus();}
+function nextQuestion(){const pool=viewsWithPresets();let t;do{t=pool[Math.floor(Math.random()*pool.length)];}while(pool.length>1&&train.target===t);
+  train.target=t;train.active=true;train.hold=0;train.revealed=false;train.tries++;
+  goTo({d:31,rot:0,ap:0,lr:0,om:0},500);refreshStatus();}
+function refreshStatus(){
+  const s=SCEN[st.scen];
+  if(st.mode==='train'&&train.target){$('stTag').textContent='請找到這個切面';$('stName').textContent=`${train.target.n}（${train.target.ang}）`;
+    $('stHint').textContent=train.target.hint;$('trainScore').textContent=`完成 ${train.done} / 出題 ${train.tries}`;}
+  else{$('stTag').textContent=`目前最接近 · ${s.n}`;}
+}
+let lastStatus=0;
+function tickStatus(now,dt){
+  const bar=$('stBar');
+  if(st.mode==='train'&&train.target){
+    const sc=planeScore(st.probe,PRESETS[train.target.k]);bar.style.width=sc+'%';
+    bar.style.background=sc>85?'var(--good)':sc>55?'var(--warn)':'var(--bad)';
+    if(sc>85&&!train.revealed&&train.active){train.hold+=dt;if(train.hold>1.2){train.active=false;train.done++;$('stHint').textContent=`找到了，相似度 ${sc.toFixed(0)}%。按下一題繼續。`;$('trainScore').textContent=`完成 ${train.done} / 出題 ${train.tries}`;}}
+    else if(train.active)train.hold=0;
+  }else{
+    if(now-lastStatus<200)return;lastStatus=now;updateClosest();
+    $('stName').textContent=closest.score>35?`${closest.view.n}`:'非標準切面';bar.style.width=closest.score+'%';
+    bar.style.background=closest.score>85?'var(--good)':closest.score>55?'var(--warn)':'var(--dim)';
+    $('stHint').textContent=closest.score>35?`${closest.view.zh}，相似度 ${closest.score.toFixed(0)}%。${closest.view.hint}`:SCEN[st.scen].d;
+    document.querySelectorAll('.view[aria-current]').forEach(e=>e.removeAttribute('aria-current'));
+    if(closest.score>70){$('v_'+closest.view.k)?.setAttribute('aria-current','true');}
+  }
+}
+function sizeCanvas(){const c=$('gl'),r=$('stage').getBoundingClientRect(),d=Math.min(window.devicePixelRatio||1,1.5);
+  const W=Math.round(r.width*d),H=Math.round(r.height*d);if(c.width!==W||c.height!==H){c.width=W;c.height=H;}}
+let last=0,lastBlob=0,frames=0;
+function frame(now){
+  const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(tween){const t=clamp((now-tween.t0)/tween.ms,0,1),e=t*t*(3-2*t);for(const k of Object.keys(tween.to))st.probe[k]=tween.from[k]+(tween.to[k]-tween.from[k])*e;syncControls();if(t>=1)tween=null;}
+  applyHeld(dt);
+  if(!st.frozen)st.phase=(st.phase+dt*SCEN[st.scen].hr/60)%1;
+  renderAll(now);
+  if(st.labels&&now-lastBlob>240){lastBlob=now;computeBlobs();}
+  tickStatus(now,dt);
+  requestAnimationFrame(frame);
+}
+function renderAll(now){
+  sizeCanvas();
+  const cy=cardiac(st.phase);cycle=cy;const P=probePose(st.probe);
+  const G=renderUS(P,cy,now);render3D(P,cy,G);drawUSOverlay(G,cy);draw3DOverlay();
+}
+function boot(){
+  try{initGL();}catch(e){const el=$('err');el.style.display='grid';
+    el.textContent=e.message==='NOWEBGL2'?'這個瀏覽器無法使用 WebGL2。請改用新版 Chrome 或 Edge，並開啟硬體加速。':'模型著色器編譯失敗：'+e.message;console.error(e);return;}
+  buildUI();syncControls();sizeCanvas();$('load').hidden=true;
+  if(TEST){window.TEE={st,LBL,LABEL_NAMES,VIEWS,PRESETS,AN,probePose,
+    show(p,opt={}){Object.assign(st.probe,p);Object.assign(st,opt);syncControls();renderAll(1000);const b=computeBlobs();updateClosest();renderAll(1000);return b;},
+    scanPNG(){const c=document.createElement('canvas');c.width=scanW;c.height=scanH;const x=c.getContext('2d');
+      x.drawImage($('gl'),0,0);return null;}};window.TEE_READY=true;renderAll(1000);return;}
+  requestAnimationFrame(t=>{last=t;frame(t);});
+}
+window.addEventListener('load',()=>setTimeout(boot,30));
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&!TEST)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>

@@ -1,0 +1,5 @@
+index.backup.html
+index.pre-mobile.html
+__pycache__/
+node_modules/
+*.png.tmp
